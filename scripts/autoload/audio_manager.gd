@@ -6,8 +6,8 @@ const CROSSFADE_SEC := 0.85
 
 const BGM_FILE_MAP := {
 	"title_theme": "res://assets/audio/bgm/dark_fog.mp3",
-	"day_theme": "res://assets/audio/bgm/study_and_relax.mp3",
-	"afternoon_theme": "res://assets/audio/bgm/evening_melodrama.mp3",
+	"day_theme": "res://assets/audio/bgm/morning_town.mp3",
+	"afternoon_theme": "res://assets/audio/bgm/morning_town.mp3",
 	"forest_theme": "res://assets/audio/bgm/comfortable_mystery_2.mp3",
 	"night_forest": "res://assets/audio/bgm/dark_fog.mp3",
 	"corrupted_tension": "res://assets/audio/bgm/giant_wyrm.mp3",
@@ -17,16 +17,10 @@ const BGM_FILE_MAP := {
 
 const MUSIC_CREDITS: Array[Dictionary] = [
 	{
-		"title": "Study and Relax",
+		"title": "Morning",
 		"artist": "Kevin MacLeod (incompetech.com)",
 		"license": "CC-BY 4.0",
-		"usage": "Quarto de Huwag & Agdangan (Manhã)"
-	},
-	{
-		"title": "Evening Melodrama",
-		"artist": "Kevin MacLeod (incompetech.com)",
-		"license": "CC-BY 4.0",
-		"usage": "Fim de Tarde em Agdangan"
+		"usage": "Quarto de Huwag, Quartel BFP & Agdangan (Manhã e Tarde)"
 	},
 	{
 		"title": "Dark Fog",
@@ -51,6 +45,12 @@ const MUSIC_CREDITS: Array[Dictionary] = [
 		"artist": "Kevin MacLeod (incompetech.com)",
 		"license": "CC-BY 4.0",
 		"usage": "Guardiã da Lagoa & Confrontos"
+	},
+	{
+		"title": "Study and Relax / Evening Melodrama",
+		"artist": "Kevin MacLeod (incompetech.com)",
+		"license": "CC-BY 4.0",
+		"usage": "Acervo Musical Adicional"
 	},
 ]
 
@@ -289,12 +289,12 @@ func sync_adaptive_soundtrack(scene_id: String = "", is_boss_fight: bool = false
 			play_ambience("forest_ambience", -14.0)
 		return
 
-	# Agdangan & Interiores (Manhã / Tarde / Noite)
+	# Agdangan & Interiores (Manhã e Tarde compartilham a trilha padrão sem reiniciar; só muda à Noite)
 	if period == "night":
 		play_bgm("night_forest", -9.5)
 		play_ambience("night_ambience", -13.5)
 	elif period == "afternoon":
-		play_bgm("afternoon_theme", -9.5)
+		play_bgm("day_theme", -9.5)
 		play_ambience("afternoon_ambience", -14.5)
 	else:
 		play_bgm("day_theme", -9.5)
@@ -318,6 +318,8 @@ func play_bgm(track_name: String, volume_db: float = -9.5) -> void:
 	if track_name.is_empty() or track_name == "none":
 		stop_bgm()
 		return
+	if track_name == "afternoon_theme":
+		track_name = "day_theme"
 	var stream := _get_or_build_stream("bgm:" + track_name)
 	if stream == null:
 		return

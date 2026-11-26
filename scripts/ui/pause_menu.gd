@@ -36,6 +36,25 @@ var _item_labels: Array[Label] = []
 var _item_cursors: Array[TextureRect] = []
 var _cursor_timer: float = 0.0
 var _just_opened: bool = false
+var _transitioning_scene: bool = false
+
+
+func _consume_input() -> void:
+	if not is_inside_tree():
+		return
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
+
+
+func _request_scene_change(scene_path: String) -> void:
+	if _transitioning_scene:
+		return
+	_transitioning_scene = true
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		tree.paused = false
+		tree.call_deferred("change_scene_to_file", scene_path)
 
 
 func _ready() -> void:
@@ -128,35 +147,35 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not visible or _just_opened:
+	if not visible or _just_opened or _transitioning_scene:
 		return
 	if save_load_panel and save_load_panel.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
+			_consume_input()
 			if options_panel and options_panel.visible:
 				_close_options()
 			elif confirm_panel and confirm_panel.visible:
 				_close_confirm()
 			else:
 				close_pause()
-			get_viewport().set_input_as_handled()
 			return
 		if (options_panel and options_panel.visible) or (confirm_panel and confirm_panel.visible):
 			return
 		if event.keycode in [KEY_UP, KEY_W]:
+			_consume_input()
 			_selected_idx = (_selected_idx - 1 + ITEMS.size()) % ITEMS.size()
 			_refresh_selection()
 			_play_sfx("ui_move")
-			get_viewport().set_input_as_handled()
 		elif event.keycode in [KEY_DOWN, KEY_S]:
+			_consume_input()
 			_selected_idx = (_selected_idx + 1) % ITEMS.size()
 			_refresh_selection()
 			_play_sfx("ui_move")
-			get_viewport().set_input_as_handled()
 		elif event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_E, KEY_Z, KEY_SPACE]:
+			_consume_input()
 			_activate_item(ITEMS[_selected_idx]["id"])
-			get_viewport().set_input_as_handled()
 
 
 func _build_menu_items() -> void:
@@ -199,11 +218,13 @@ func _build_menu_items() -> void:
 		var idx := i
 		var id_str := str(item["id"])
 		pnl.gui_input.connect(func(ev: InputEvent):
+			if _transitioning_scene:
+				return
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				_consume_input()
 				_selected_idx = idx
 				_refresh_selection()
 				_activate_item(id_str)
-				get_viewport().set_input_as_handled()
 		)
 		pnl.mouse_entered.connect(func():
 			if _selected_idx != idx:
@@ -275,31 +296,33 @@ func _close_confirm() -> void:
 
 
 func _confirm_exit_to_title() -> void:
+	if _transitioning_scene:
+		return
 	_play_sfx("ui_select")
 	visible = false
-	if get_tree() != null:
-		get_tree().paused = false
+	if has_node("/root/GameState"):
+		var gs := get_node("/root/GameState")
+		if gs.has_method("clear_transient_state"):
+			gs.call("clear_transient_state")
 	return_to_title_requested.emit()
-	if get_tree() != null:
-		get_tree().change_scene_to_file("res://scenes/menu/TitleScreen.tscn")
+	_request_scene_change("res://scenes/menu/TitleScreen.tscn")
 
 
 func _on_subpanel_closed() -> void:
 	if visible and main_card:
+		_refresh_context()
 		main_card.visible = true
 
 
 func _on_slot_action_completed(slot_idx: int, mode: String) -> void:
 	if mode == "save":
-		if main_card:
+		_refresh_context()
+		if main_card and (save_load_panel == null or not save_load_panel.visible):
 			main_card.visible = true
 	elif mode == "load":
 		visible = false
-		if get_tree() != null:
-			get_tree().paused = false
 		load_slot_requested.emit(slot_idx)
-		if get_tree() != null:
-			get_tree().change_scene_to_file("res://scenes/main/Main.tscn")
+		_request_scene_change("res://scenes/main/Main.tscn")
 
 
 func _sync_volumes() -> void:

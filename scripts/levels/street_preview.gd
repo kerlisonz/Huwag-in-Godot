@@ -4,9 +4,6 @@ extends Node2D
 signal request_level_change(target_scene: String, spawn_tag: String)
 signal request_dialogue(pages: Array, callback: Callable)
 
-const RetroLevelHelpers := preload("res://scripts/levels/retro_level_helpers.gd")
-const V2TileCatalog := preload("res://scripts/levels/v2_tile_catalog.gd")
-const AtmosphereRig := preload("res://scripts/levels/atmosphere_rig.gd")
 const NPC_SCENE := preload("res://scenes/characters/NpcEntity.tscn")
 const BACKDROP_TREE_SCENE := preload("res://scenes/components/ForestTree.tscn")
 const BACKDROP_WITHERED_SCENE := preload("res://scenes/components/ForestWitheredPine.tscn")
@@ -456,7 +453,7 @@ func _build_town_tilemaps() -> void:
 
 func _paint_building(wl: TileMapLayer, x0: int, y0: int, w: int, h: int, roof_tile: Vector2i, wall_tile: Vector2i, has_door: bool, door_x: int) -> void:
 	var t_cat := V2TileCatalog.TOWN_TILES
-	var roof_h := maxi(2, h / 2)
+	var roof_h: int = maxi(2, floori(float(h) * 0.5))
 	V2TileCatalog.fill_rect(wl, Rect2i(x0, y0, w, roof_h), roof_tile)
 	V2TileCatalog.fill_rect(wl, Rect2i(x0, y0 + roof_h, w, h - roof_h), wall_tile)
 	if has_door:
@@ -1107,6 +1104,8 @@ func _add_interactable(id: String, title_text: String, verb_text: String, pos: V
 
 
 func _apply_visual_atmosphere() -> void:
+	if not Engine.is_editor_hint() and not is_inside_tree():
+		return
 	var act3 := GameState.is_unfiltered_act3()
 	var night := _is_night()
 	var higher := _is_higher_dose_active()

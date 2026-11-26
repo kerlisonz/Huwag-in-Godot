@@ -8,6 +8,7 @@ signal notification_requested(text: String)
 signal hp_changed(current_hp: int, max_hp: int)
 signal stamina_changed(current_stamina: float, max_stamina: float)
 signal outfit_changed(outfit_id: String)
+@warning_ignore("unused_signal")
 signal level_load_requested(scene_path: String, spawn_tag: String)
 
 signal higher_dose_changed(active: bool)
@@ -198,7 +199,7 @@ func get_clock_minutes() -> int:
 
 func get_formatted_time(minutes_val: int = -1) -> String:
 	var m := clock_minutes if minutes_val < 0 else clampi(minutes_val, 0, 1439)
-	var hh := int(m / 60)
+	var hh: int = floori(float(m) / 60.0)
 	var mm := int(m % 60)
 	return "%02d:%02d" % [hh, mm]
 
@@ -825,8 +826,12 @@ func advance_act() -> int:
 			day_period_changed.emit("morning")
 			autosave(current_scene_path, "initial")
 			if has_node("/root/AudioManager"):
-				get_node("/root/AudioManager").play_ambience("day_ambience")
-				get_node("/root/AudioManager").play_bgm("day_theme", 1.0)
+				var am = get_node("/root/AudioManager")
+				if am.has_method("sync_adaptive_soundtrack"):
+					am.call("sync_adaptive_soundtrack", current_scene_path, false)
+				else:
+					am.play_ambience("morning_ambience", -15.0)
+					am.play_bgm("day_theme", -9.5)
 			notification_requested.emit("06:30 — Manhã Filtrada em Agdangan")
 			return 1
 
@@ -997,13 +1002,24 @@ func get_all_slot_summaries() -> Array[Dictionary]:
 
 
 func autosave(scene_path: String = "", tag: String = "", pos: Vector2 = Vector2.ZERO) -> bool:
+	var prev_scene := current_scene_path
+	var prev_tag := spawn_tag
 	if scene_path != "":
 		current_scene_path = scene_path
 	if tag != "":
 		spawn_tag = tag
 	if pos != Vector2.ZERO:
 		saved_player_pos = pos
-	return save_game()
+		return save_game(false)
+	var is_spawn_transition := (
+		(scene_path != "" and scene_path != prev_scene)
+		or (tag != "" and tag != prev_tag)
+		or spawn_tag in ["initial", "from_act2", "from_nightmare", "demo_complete"]
+	)
+	if is_spawn_transition:
+		saved_player_pos = Vector2.ZERO
+		return save_game(false)
+	return save_game(true)
 
 
 func _capture_live_player_position() -> void:
@@ -1053,13 +1069,16 @@ func _build_save_payload() -> Dictionary:
 	}
 
 
-func save_game() -> bool:
+func save_game(capture_live_pos: bool = true) -> bool:
+	if capture_live_pos:
+		_capture_live_player_position()
 	var data := _build_save_payload()
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file == null:
 		push_error("Erro ao abrir arquivo para salvar: %s" % SAVE_PATH)
 		return false
 	file.store_string(JSON.stringify(data, "\t"))
+	file.close()
 	if has_node("/root/AudioManager"):
 		get_node("/root/AudioManager").play_sfx("save_chime")
 	return true
@@ -1099,17 +1118,41 @@ func save_to_slot(slot_idx: int, screenshot: Image = null) -> bool:
 	return true
 
 
+func _normalize_json_value(val: Variant) -> Variant:
+	var t := typeof(val)
+	if t == TYPE_FLOAT:
+		var f: float = float(val)
+		if is_finite(f) and is_equal_approx(f, roundf(f)):
+			return int(roundf(f))
+		return f
+	elif t == TYPE_DICTIONARY:
+		var src: Dictionary = val as Dictionary
+		var out: Dictionary = {}
+		for k in src.keys():
+			out[k] = _normalize_json_value(src[k])
+		return out
+	elif t == TYPE_ARRAY:
+		var arr: Array = val as Array
+		var out_arr: Array = []
+		for item in arr:
+			out_arr.append(_normalize_json_value(item))
+		return out_arr
+	return val
+
+
 func _apply_save_payload(data: Dictionary) -> bool:
 	if data.has("switches") and typeof(data["switches"]) == TYPE_DICTIONARY:
-		for k in data["switches"].keys():
-			switches[k] = bool(data["switches"][k])
+		var sw_dict: Dictionary = data["switches"]
+		for k in sw_dict.keys():
+			switches[k] = bool(sw_dict[k])
 	if data.has("variables") and typeof(data["variables"]) == TYPE_DICTIONARY:
-		for k in data["variables"].keys():
-			variables[k] = data["variables"][k]
+		var var_dict: Dictionary = data["variables"]
+		for k in var_dict.keys():
+			variables[k] = _normalize_json_value(var_dict[k])
 	if data.has("self_switches") and typeof(data["self_switches"]) == TYPE_DICTIONARY:
-		self_switches = data["self_switches"].duplicate()
+		self_switches = (data["self_switches"] as Dictionary).duplicate()
 	if data.has("inventory") and typeof(data["inventory"]) == TYPE_DICTIONARY:
-		inventory = data["inventory"].duplicate()
+		inventory = _normalize_json_value(data["inventory"]) as Dictionary
 
 	is_afternoon = bool(data.get("is_afternoon", false))
 	var loaded_mins: int = int(data.get("clock_minutes", 960 if is_afternoon else day_start_minutes))
@@ -1119,7 +1162,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
 	player_hp = int(data.get("player_hp", 100))
 	water_boss_defeated = bool(data.get("water_boss_defeated", false))
 	day_number = maxi(1, int(data.get("day_number", 1)))
-	active_tasks = data.get("active_tasks", {}).duplicate(true) if typeof(data.get("active_tasks", null)) == TYPE_DICTIONARY else {}
+	active_tasks = (_normalize_json_value(data.get("active_tasks", {})) as Dictionary) if typeof(data.get("active_tasks", null)) == TYPE_DICTIONARY else {}
 	completed_tasks = data.get("completed_tasks", {}).duplicate() if typeof(data.get("completed_tasks", null)) == TYPE_DICTIONARY else {}
 	defeated_forest_santelmos = data.get("defeated_forest_santelmos", {}).duplicate() if typeof(data.get("defeated_forest_santelmos", null)) == TYPE_DICTIONARY else {}
 	defeated_corrupted_npcs = data.get("defeated_corrupted_npcs", {}).duplicate() if typeof(data.get("defeated_corrupted_npcs", null)) == TYPE_DICTIONARY else {}

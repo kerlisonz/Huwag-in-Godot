@@ -9,8 +9,6 @@ extends Node2D
 signal request_level_change(target_scene: String, spawn_tag: String)
 signal request_dialogue(pages: Array, callback: Callable)
 
-const RetroLevelHelpers := preload("res://scripts/levels/retro_level_helpers.gd")
-const V2TileCatalog := preload("res://scripts/levels/v2_tile_catalog.gd")
 const VHS_TILESET := preload("res://assets/tilesets/v2/interiors_v2_distorted_tileset.tres")
 
 @onready var player: CharacterBody2D = $YSortEntities/Player

@@ -127,18 +127,26 @@ func _unhandled_input(event: InputEvent) -> void:
 	_handle_dialogue_input(event)
 
 
+func _consume_input() -> void:
+	if not is_inside_tree():
+		return
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
+
+
 func _handle_dialogue_input(event: InputEvent) -> void:
 	if _advance_cooldown > 0.0:
 		return
 
 	if not _typing and not _current_choices.is_empty():
 		if event.is_action_pressed("ui_up") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_W):
+			_consume_input()
 			_move_choice(-1)
-			get_viewport().set_input_as_handled()
 			return
 		elif event.is_action_pressed("ui_down") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_S):
+			_consume_input()
 			_move_choice(1)
-			get_viewport().set_input_as_handled()
 			return
 
 	var accept: bool = (
@@ -148,7 +156,7 @@ func _handle_dialogue_input(event: InputEvent) -> void:
 		or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
 	)
 	if accept:
-		get_viewport().set_input_as_handled()
+		_consume_input()
 		if _typing:
 			_finish_typing()
 		elif not _current_choices.is_empty():
@@ -362,9 +370,9 @@ func _populate_choices() -> void:
 		var idx := i
 		btn_box.gui_input.connect(func(ev: InputEvent):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				_consume_input()
 				_selected_choice = idx
 				_refresh_choices_visual()
-				get_viewport().set_input_as_handled()
 				_advance_page()
 		)
 		btn_box.mouse_entered.connect(func():

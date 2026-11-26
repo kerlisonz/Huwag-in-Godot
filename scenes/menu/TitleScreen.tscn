@@ -6,12 +6,24 @@
 [ext_resource type="FontFile" uid="uid://8yk2ihb16mb8" path="res://assets/fonts/OMORI_GAME_PTBR.ttf" id="4_title_font"]
 [ext_resource type="FontVariation" uid="uid://bt8s8f0h8j2vb" path="res://assets/fonts/omori_dialogue_font.tres" id="5_ui_font"]
 [ext_resource type="PackedScene" uid="uid://b3735mw36lfs" path="res://scenes/ui/save_load_panel.tscn" id="6_saveload"]
+[ext_resource type="Shader" uid="uid://ddm35h0dhsjas" path="res://shaders/title_cover_fx.gdshader" id="7_cover_fx"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_cover"]
+shader = ExtResource("7_cover_fx")
+shader_parameter/tex_size = Vector2(640, 360)
+shader_parameter/saturation = 1.0
+shader_parameter/mood_tint = Vector3(1, 1, 1)
+shader_parameter/water_wave_strength = 1.0
+shader_parameter/ripple_uv = Vector2(0.66, 0.78)
+shader_parameter/ripple_age = 99.0
+shader_parameter/pulse_amount = 0.0
+shader_parameter/vhs_enabled = 1.0
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_mist"]
 shader = ExtResource("3_fog")
-shader_parameter/fog_color = Color(0.24, 0.3, 0.42, 0.42)
-shader_parameter/distorted_color = Color(0.14, 0.12, 0.24, 0.42)
-shader_parameter/fog_density = 0.2
+shader_parameter/fog_color = Color(0.22, 0.31, 0.43, 0.42)
+shader_parameter/distorted_color = Color(0.24, 0.14, 0.3, 0.45)
+shader_parameter/fog_density = 0.17
 shader_parameter/distortion_mix = 0.0
 shader_parameter/drift_speed = Vector2(0.012, -0.004)
 shader_parameter/pixel_resolution = Vector2(320, 180)
@@ -46,14 +58,15 @@ color = Color(0.02, 0.024, 0.036, 1)
 
 [node name="CoverArt" type="TextureRect" parent="." unique_id=1787835505]
 texture_filter = 1
+material = SubResource("ShaderMaterial_cover")
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -4.0
-offset_top = -4.0
-offset_right = 4.0
-offset_bottom = 4.0
+offset_left = -8.0
+offset_top = -6.0
+offset_right = 8.0
+offset_bottom = 6.0
 grow_horizontal = 2
 grow_vertical = 2
 texture = ExtResource("2_cover")
@@ -68,7 +81,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.015, 0.018, 0.03, 0.24)
+color = Color(0.015, 0.018, 0.03, 0.1)
 
 [node name="MistOverlay" type="ColorRect" parent="." unique_id=337066607]
 material = SubResource("ShaderMaterial_mist")

@@ -253,7 +253,7 @@ static func _build_prop_image(kind: String, dist: bool) -> Image:
 			_outline_rect(img, 1, 1, 46, 30, Color(0.42, 0.36, 0.26) if not dist else Color(0.14, 0.13, 0.22), ink)
 			for y in range(4, 28, 4):
 				for x in range(4, 44, 4):
-					if ((x + y) / 4) % 2 == 0:
+					if ((x + y) >> 2) % 2 == 0:
 						_px_rect(img, x, y, 2, 2, Color(0.55, 0.26, 0.22) if not dist else Color(0.24, 0.20, 0.38))
 			if dist:
 				_px_rect(img, 18, 12, 12, 8, Color(0.84, 0.82, 0.94))

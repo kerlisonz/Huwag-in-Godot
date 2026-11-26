@@ -2,7 +2,60 @@ extends SceneTree
 
 ## Suíte abrangente de validação dos 9 pilares da atualização estrutural, visual e narrativa de Huwag.
 
+var _user_main_save_existed: bool = false
+var _user_main_save_bytes: PackedByteArray = PackedByteArray()
+var _user_slot3_json_existed: bool = false
+var _user_slot3_json_bytes: PackedByteArray = PackedByteArray()
+var _user_slot3_png_existed: bool = false
+var _user_slot3_png_bytes: PackedByteArray = PackedByteArray()
+
+
+func _backup_user_saves() -> void:
+	var gs := _gs()
+	if gs == null:
+		return
+	if FileAccess.file_exists(gs.SAVE_PATH):
+		_user_main_save_existed = true
+		_user_main_save_bytes = FileAccess.get_file_as_bytes(gs.SAVE_PATH)
+	var s3_json := "%s/slot_3.json" % gs.SAVE_SLOTS_DIR
+	var s3_png := "%s/slot_3.png" % gs.SAVE_SLOTS_DIR
+	if FileAccess.file_exists(s3_json):
+		_user_slot3_json_existed = true
+		_user_slot3_json_bytes = FileAccess.get_file_as_bytes(s3_json)
+	if FileAccess.file_exists(s3_png):
+		_user_slot3_png_existed = true
+		_user_slot3_png_bytes = FileAccess.get_file_as_bytes(s3_png)
+
+
+func _restore_user_saves() -> void:
+	var gs := _gs()
+	if gs == null:
+		return
+	if _user_main_save_existed:
+		var f := FileAccess.open(gs.SAVE_PATH, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(_user_main_save_bytes)
+			f.close()
+	var s3_json := "%s/slot_3.json" % gs.SAVE_SLOTS_DIR
+	var s3_png := "%s/slot_3.png" % gs.SAVE_SLOTS_DIR
+	if _user_slot3_json_existed:
+		var fj := FileAccess.open(s3_json, FileAccess.WRITE)
+		if fj != null:
+			fj.store_buffer(_user_slot3_json_bytes)
+			fj.close()
+	elif FileAccess.file_exists(s3_json):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(s3_json))
+	if _user_slot3_png_existed:
+		var fp := FileAccess.open(s3_png, FileAccess.WRITE)
+		if fp != null:
+			fp.store_buffer(_user_slot3_png_bytes)
+			fp.close()
+	elif FileAccess.file_exists(s3_png):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(s3_png))
+
+
 func _fail(msg: String) -> void:
+	_restore_user_saves()
 	push_error("[FAIL] " + msg)
 	printerr("[FAIL] " + msg)
 	quit(1)
@@ -44,6 +97,7 @@ func _run_all() -> void:
 	var gs := _gs()
 	var am := _am()
 	_assert_ok(gs != null and am != null, "Autoloads GameState e AudioManager presentes")
+	_backup_user_saves()
 
 	# ------------------------------------------------------------------
 	# PILAR 6: Trilha Sonora Royalty-Free (Incompetech CC-BY 4.0) + Font
@@ -363,6 +417,7 @@ func _run_all() -> void:
 	corr_main.queue_free()
 	await process_frame
 	gs.set_corrupted_mode(false)
+	_restore_user_saves()
 	print("[PASS] Pilar 9: Modo Corrompido surreal não-rubro + enxames rastreadores validados.")
 
 	print("=== TODOS OS 9 PILARES PASSARAM COM SUCESSO! ===")

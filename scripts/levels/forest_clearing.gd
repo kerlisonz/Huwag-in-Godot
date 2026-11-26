@@ -8,9 +8,6 @@ extends Node2D
 signal request_level_change(target_scene: String, spawn_tag: String)
 signal request_dialogue(pages: Array, callback: Callable)
 
-const RetroLevelHelpers := preload("res://scripts/levels/retro_level_helpers.gd")
-const V2TileCatalog := preload("res://scripts/levels/v2_tile_catalog.gd")
-const AtmosphereRig := preload("res://scripts/levels/atmosphere_rig.gd")
 const NORMAL_TS := preload("res://assets/tilesets/v2/forest_v2_normal_tileset.tres")
 const DISTORTED_TS := preload("res://assets/tilesets/v2/forest_v2_distorted_tileset.tres")
 const ACT3_TS := preload("res://assets/tilesets/v2/forest_v2_act3_tileset.tres")
@@ -322,6 +319,8 @@ func _build_clearing_props_and_lights() -> void:
 
 
 func _sync_clearing_atmosphere() -> void:
+	if not Engine.is_editor_hint() and not is_inside_tree():
+		return
 	var ato: int = int(GameState.get_var("Ato", 1))
 	var act3 := GameState.is_unfiltered_act3()
 	var higher := _is_higher_dose_active()

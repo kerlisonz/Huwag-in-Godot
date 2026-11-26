@@ -19,6 +19,15 @@ var _slot_panels: Array[PanelContainer] = []
 var _slot_cursors: Array[TextureRect] = []
 var _slot_summaries: Array[Dictionary] = []
 var _cursor_timer: float = 0.0
+var _opened_frame: int = -1
+
+
+func _consume_input() -> void:
+	if not is_inside_tree():
+		return
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
 
 
 func _ready() -> void:
@@ -43,6 +52,7 @@ func open_panel(mode: String = "load", pending_screenshot: Image = null) -> void
 		status_label.text = "Escolha onde gravar seu progresso." if _mode == "save" else "Escolha um registro para continuar."
 	_apply_theme()
 	_rebuild_slots()
+	_opened_frame = Engine.get_process_frames()
 	visible = true
 
 
@@ -70,23 +80,25 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
+	if Engine.get_process_frames() == _opened_frame and event is InputEventKey:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
+			_consume_input()
 			close_panel()
-			get_viewport().set_input_as_handled()
 		elif event.keycode in [KEY_UP, KEY_W]:
+			_consume_input()
 			_selected_slot = 3 if _selected_slot <= 1 else _selected_slot - 1
 			_refresh_selection()
 			_play_sfx("ui_move")
-			get_viewport().set_input_as_handled()
 		elif event.keycode in [KEY_DOWN, KEY_S]:
+			_consume_input()
 			_selected_slot = 1 if _selected_slot >= 3 else _selected_slot + 1
 			_refresh_selection()
 			_play_sfx("ui_move")
-			get_viewport().set_input_as_handled()
 		elif event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_E, KEY_Z, KEY_SPACE]:
+			_consume_input()
 			_activate_slot(_selected_slot)
-			get_viewport().set_input_as_handled()
 
 
 func _rebuild_slots() -> void:
@@ -133,14 +145,14 @@ func _rebuild_slots() -> void:
 		var thumb_path := str(summary.get("thumbnail_path", ""))
 		var thumb_tex: Texture2D = _load_thumb_texture(thumb_path)
 		if thumb_tex != null:
-			var tr := TextureRect.new()
-			tr.texture = thumb_tex
-			tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-			tr.custom_minimum_size = Vector2(86, 44)
-			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			thumb_frame.add_child(tr)
+			var thumb_rect := TextureRect.new()
+			thumb_rect.texture = thumb_tex
+			thumb_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			thumb_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			thumb_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			thumb_rect.custom_minimum_size = Vector2(86, 44)
+			thumb_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			thumb_frame.add_child(thumb_rect)
 		else:
 			var empty_lbl := Label.new()
 			empty_lbl.text = "VAZIO" if not exists else "SEM FOTO"
@@ -201,10 +213,10 @@ func _rebuild_slots() -> void:
 		var captured_slot := idx
 		row_panel.gui_input.connect(func(ev: InputEvent):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				_consume_input()
 				_selected_slot = captured_slot
 				_refresh_selection()
 				_activate_slot(captured_slot)
-				get_viewport().set_input_as_handled()
 		)
 		row_panel.mouse_entered.connect(func():
 			if _selected_slot != captured_slot:

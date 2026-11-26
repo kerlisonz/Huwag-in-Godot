@@ -188,25 +188,34 @@ func _capture_viewport_image_safe() -> Image:
 	return img
 
 
+func _consume_input() -> void:
+	if not is_inside_tree():
+		return
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if _is_defeat_overlay_open() or _is_pause_menu_open():
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F1:
+			_consume_input()
 			_toggle_controls_modal()
-			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_ESCAPE:
 			if controls_modal and controls_modal.visible:
+				_consume_input()
 				_toggle_controls_modal()
-				get_viewport().set_input_as_handled()
 			elif dialogue_box == null or not dialogue_box.is_open():
 				_ensure_pause_menu()
 				if pause_menu != null:
+					_consume_input()
 					pause_menu.open_pause(_capture_viewport_image_safe())
-					get_viewport().set_input_as_handled()
 		elif controls_modal and controls_modal.visible and event.keycode == KEY_M:
-			get_tree().change_scene_to_file("res://scenes/menu/TitleScreen.tscn")
-			get_viewport().set_input_as_handled()
+			_consume_input()
+			GameState.clear_transient_state()
+			get_tree().call_deferred("change_scene_to_file", "res://scenes/menu/TitleScreen.tscn")
 		elif event.keycode == KEY_TAB:
 			GameState.cycle_perception_preview()
 			if _current_level:
@@ -219,12 +228,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				load_level(GameState.current_scene_path, GameState.spawn_tag)
 				_on_notification_requested("Estado carregado")
 		elif event.keycode == KEY_F10 and OS.is_debug_build():
+			_consume_input()
 			GameState.advance_act()
 			load_level(_current_scene_path, GameState.spawn_tag)
-			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_F11 or (event.keycode == KEY_ENTER and event.alt_pressed):
+			_consume_input()
 			GameState.toggle_fullscreen()
-			get_viewport().set_input_as_handled()
 
 func _toggle_controls_modal() -> void:
 	if controls_modal == null:
@@ -262,7 +271,7 @@ func _ensure_defeat_overlay() -> void:
 func _find_level_player(level_node: Node) -> Node2D:
 	if level_node == null:
 		return null
-	for rel_path in ["ObstaclesYsort/PlayerHuwag", "YSort/PlayerHuwag", "PlayerHuwag", "Player"]:
+	for rel_path in ["YSortEntities/Player", "ObstaclesYsort/PlayerHuwag", "YSort/PlayerHuwag", "PlayerHuwag", "Player"]:
 		var candidate := level_node.get_node_or_null(rel_path) as Node2D
 		if candidate != null:
 			return candidate
@@ -365,7 +374,7 @@ func load_level(scene_path: String, spawn_tag: String = "default", save_checkpoi
 	if GameState.has_pending_checkpoint_spawn():
 		var cp_pos := GameState.consume_pending_checkpoint_spawn()
 		if lvl_player != null and cp_pos != Vector2.ZERO:
-			lvl_player.position = cp_pos
+			lvl_player.global_position = cp_pos
 			var cam := lvl_player.get_node_or_null("Camera2D") as Camera2D
 			if cam != null:
 				cam.reset_smoothing()
@@ -374,7 +383,7 @@ func load_level(scene_path: String, spawn_tag: String = "default", save_checkpoi
 		if not lvl_player.is_connected("player_died", _on_player_died):
 			lvl_player.connect("player_died", _on_player_died)
 	if save_checkpoint_on_enter:
-		var entry_pos := lvl_player.position if lvl_player != null else Vector2.ZERO
+		var entry_pos := lvl_player.global_position if lvl_player != null else Vector2.ZERO
 		GameState.save_checkpoint(scene_path, entry_pos, spawn_tag)
 
 	_apply_hud_style(GameState.perception_mode)
@@ -522,6 +531,7 @@ func _process_sleep_fsm(delta: float) -> void:
 
 func _perform_curfew_wake_transition() -> void:
 	var ato: int = int(GameState.get_var("Ato", 1))
+	GameState.current_scene_path = "res://scenes/levels/RoomHuwag.tscn"
 	if ato == 1:
 		var act1_done := GameState.get_switch("003_Ovos_sem_derrotar") or GameState.get_switch("004_Ovos_e_derrotou") or GameState.get_switch("005_Chefe_liberou_cidade")
 		if act1_done:

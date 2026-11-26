@@ -237,13 +237,11 @@ func _build_huwag_bfp_from_casual(casual_base: Image) -> Image:
 
 
 func _erase_huwag_mouth(img: Image) -> void:
-	var skin_base := Color("#A17653")
-	var skin_sh := Color("#72513F")
-	for y in range(55, 61):
+	var skin_main := Color("#A07552")
+	var skin_lit := Color("#A17653")
+	for y in range(54, 62):
 		for x in range(41, 57):
-			var c := skin_base
-			if x >= 54 or (y >= 60 and x >= 51):
-				c = skin_sh
+			var c := skin_lit if (y <= 59 and x <= 53) else skin_main
 			img.set_pixel(x, y, c)
 
 
@@ -254,11 +252,13 @@ func _make_huwag_expression(base: Image, expr: String) -> Image:
 	if expr == "distorted":
 		return _build_16bit_corrupted_huwag(out)
 
-	var skin_base := Color("#A17653")
-	var skin_sh := Color("#72513F")
-	var skin_deep := Color("#52342A")
-	var ink := Color("#030000")
+	var skin_base := Color("#A07552")
+	var skin_lid := Color("#8C6548")
+	var skin_sh := Color("#75513E")
+	var skin_deep := Color("#462D22")
+	var ink := Color("#040101")
 	var sclera := Color("#DED6C4")
+	var sclera_dim := Color("#A29688")
 
 	if expr == "worried":
 		_erase_huwag_mouth(out)
@@ -273,7 +273,7 @@ func _make_huwag_expression(base: Image, expr: String) -> Image:
 		for x in range(53, 61):
 			out.set_pixel(x, 42, skin_deep)
 		for x in range(45, 52):
-			out.set_pixel(x, 57, ink if (x >= 47 and x <= 50) else skin_deep)
+			out.set_pixel(x, 57, ink if (x >= 46 and x <= 50) else skin_deep)
 		out.set_pixel(44, 58, skin_deep)
 		out.set_pixel(52, 58, skin_deep)
 		for x in range(47, 51):
@@ -281,19 +281,41 @@ func _make_huwag_expression(base: Image, expr: String) -> Image:
 
 	elif expr == "tired":
 		_erase_huwag_mouth(out)
+		# Olho esquerdo (x=33..41): pálpebra pesada descendo 1px, fenda exausta simétrica e olheira funda
 		for x in range(34, 42):
-			out.set_pixel(x, 40, skin_sh)
+			out.set_pixel(x, 40, skin_sh if (x == 34 or x == 41) else skin_lid)
 			out.set_pixel(x, 41, ink)
+		out.set_pixel(33, 41, ink)
+		for x in range(34, 42):
+			if x in [34, 35, 40, 41]:
+				out.set_pixel(x, 42, sclera_dim)
+			else:
+				out.set_pixel(x, 42, Color("#18100D"))
 			out.set_pixel(x, 43, skin_deep)
+		for x in range(35, 41):
 			out.set_pixel(x, 44, skin_sh)
-		for x in range(53, 61):
-			out.set_pixel(x, 39, skin_sh)
+
+		# Olho direito (x=52..61): limpa a dobra preta antiga em Y38 para não duplicar a linha de cílios!
+		for x in range(53, 62):
+			out.set_pixel(x, 38, skin_sh if (x == 53 or x == 61) else skin_base)
+			out.set_pixel(x, 39, skin_sh if (x == 53 or x == 61) else skin_lid)
 			out.set_pixel(x, 40, ink)
+		out.set_pixel(52, 40, ink)
+		for x in range(53, 62):
+			if x in [53, 61]:
+				out.set_pixel(x, 41, skin_deep)
+			elif x in [54, 59, 60]:
+				out.set_pixel(x, 41, sclera_dim)
+			else:
+				out.set_pixel(x, 41, Color("#18100D"))
 			out.set_pixel(x, 42, skin_deep)
+		for x in range(54, 61):
 			out.set_pixel(x, 43, skin_sh)
-		for x in range(45, 53):
-			out.set_pixel(x, 58, ink if (x >= 47 and x <= 50) else skin_deep)
-		for x in range(47, 51):
+
+		# Boca cansada neutra e limpa (sem mancha lateral na bochecha)
+		for x in range(45, 52):
+			out.set_pixel(x, 58, ink if (x >= 46 and x <= 50) else skin_deep)
+		for x in range(47, 50):
 			out.set_pixel(x, 60, skin_sh)
 
 	elif expr == "surprised":
@@ -316,7 +338,7 @@ func _make_huwag_expression(base: Image, expr: String) -> Image:
 			out.set_pixel(40, y, sclera)
 			out.set_pixel(41, y, sclera)
 		out.set_pixel(37, 40, Color("#F2ECE0"))
-		for x in range(53, 61):
+		for x in range(53, 62):
 			out.set_pixel(x, 38, ink)
 		for y in [39, 40]:
 			out.set_pixel(53, y, sclera)
@@ -327,6 +349,7 @@ func _make_huwag_expression(base: Image, expr: String) -> Image:
 			out.set_pixel(58, y, skin_deep)
 			out.set_pixel(59, y, sclera)
 			out.set_pixel(60, y, sclera)
+			out.set_pixel(61, y, ink)
 		out.set_pixel(56, 39, Color("#F2ECE0"))
 		for x in range(47, 51):
 			out.set_pixel(x, 56, skin_deep)
@@ -372,7 +395,7 @@ func _make_huwag_expression(base: Image, expr: String) -> Image:
 			out.set_pixel(37, y, ink)
 			out.set_pixel(38, y, ink)
 		out.set_pixel(36, 41, skin_deep)
-		for x in range(53, 61):
+		for x in range(53, 62):
 			out.set_pixel(x, 38, ink)
 			out.set_pixel(x, 42, skin_deep)
 		for y in [39, 40]:
@@ -380,6 +403,7 @@ func _make_huwag_expression(base: Image, expr: String) -> Image:
 				out.set_pixel(x, y, sclera)
 			out.set_pixel(56, y, ink)
 			out.set_pixel(57, y, ink)
+			out.set_pixel(61, y, ink)
 		out.set_pixel(55, 40, skin_deep)
 		for x in range(45, 53):
 			out.set_pixel(x, 56, skin_deep)
