@@ -477,10 +477,12 @@ func _setup_santelmo_barrier() -> void:
 	icol.shape = irect
 	inter.add_child(icol)
 	inter.interacted.connect(func(_ia: Interactable) -> void:
+		var req := GameState.FOREST_SANTELMO_REQUIRED
+		var done := mini(GameState.get_defeated_forest_santelmo_count(), req)
 		var rem := GameState.get_remaining_forest_santelmo_count()
 		request_dialogue.emit([{
 			"speaker": "Selo dos Santelmos",
-			"text": "Uma muralha de chamas espirituais sela a entrada da Guardiã da Lagoa.\nRestam %d de %d Santelmo(s) na Trilha da Floresta — derrote todos para abrir passagem." % [rem, GameState.FOREST_SANTELMO_TOTAL]
+			"text": "Uma muralha de chamas espirituais sela a entrada da Guardiã da Lagoa.\nPurificados: %d de %d obrigatórios (faltam %d na Trilha da Floresta para abrir passagem)." % [done, req, rem]
 		}], Callable())
 	)
 	_santelmo_barrier_root.add_child(inter)
@@ -498,6 +500,7 @@ func _update_santelmo_barrier() -> void:
 	if _santelmo_barrier_light != null:
 		_santelmo_barrier_light.enabled = sealed
 	if _santelmo_barrier_interact != null:
+		_santelmo_barrier_interact.visible = sealed
 		_santelmo_barrier_interact.set_deferred("monitoring", sealed)
 		_santelmo_barrier_interact.set_deferred("monitorable", sealed)
 
@@ -509,7 +512,7 @@ func _on_nest_interaction(_interactable: Interactable) -> void:
 		var rem := GameState.get_remaining_forest_santelmo_count()
 		request_dialogue.emit([{
 			"speaker": "Selo dos Santelmos",
-			"text": "O calor dos %d Santelmo(s) restantes na Trilha da Floresta bloqueia o acesso ao ninho e à Guardiã da Lagoa." % rem
+			"text": "O calor dos Santelmos bloqueia o acesso ao ninho e à Guardiã da Lagoa.\nFaltam purificar %d Santelmo(s) na Trilha da Floresta." % rem
 		}], Callable())
 		return
 	if GameState.get_switch("003_Ovos_sem_derrotar") or GameState.get_switch("004_Ovos_e_derrotou"):
@@ -570,10 +573,12 @@ func _on_creature_interaction() -> void:
 	if GameState.is_unfiltered_act3():
 		return
 	if _is_lagoon_sealed_by_santelmos():
+		var req := GameState.FOREST_SANTELMO_REQUIRED
+		var done := mini(GameState.get_defeated_forest_santelmo_count(), req)
 		var rem := GameState.get_remaining_forest_santelmo_count()
 		request_dialogue.emit([{
 			"speaker": "Selo dos Santelmos",
-			"text": "A Guardiã da Lagoa permanece inacessível atrás do calor dos Santelmos!\nAinda restam %d de %d Santelmo(s) ativos na Trilha da Floresta." % [rem, GameState.FOREST_SANTELMO_TOTAL]
+			"text": "A Guardiã da Lagoa permanece inacessível atrás do calor dos Santelmos!\nPurificados: %d de %d obrigatórios (faltam %d na Trilha da Floresta)." % [done, req, rem]
 		}], Callable())
 		return
 	var higher := _is_higher_dose_active()

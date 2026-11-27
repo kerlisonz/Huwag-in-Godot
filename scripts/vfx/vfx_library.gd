@@ -5,6 +5,7 @@ class_name VfxLibrary
 ## usando AnimatedSprite2D + Nearest Neighbor sem dependências/plugins em runtime.
 
 const VFX_DIR := "res://assets/vfx"
+static var _frames_cache: Dictionary = {}
 
 const EFFECTS := {
 	"axe_slash_amber": {
@@ -34,6 +35,7 @@ const EFFECTS := {
 	"water_jet": {
 		"offset": Vector2(46.5, 10.0),
 		"loop": true,
+		"default_burst_duration": 0.36,
 	},
 	"water_splash": {
 		"offset": Vector2(-3.0, -17.5),
@@ -42,14 +44,17 @@ const EFFECTS := {
 	"water_ripples": {
 		"offset": Vector2(0.0, -3.0),
 		"loop": true,
+		"default_burst_duration": 0.40,
 	},
 	"santelmo_flame": {
 		"offset": Vector2(0.0, -21.5),
 		"loop": true,
+		"default_burst_duration": 0.36,
 	},
 	"shadow_flames": {
 		"offset": Vector2(0.0, -39.0),
 		"loop": true,
+		"default_burst_duration": 0.40,
 	},
 	"grasping_hands": {
 		"offset": Vector2(0.0, -30.0),
@@ -58,14 +63,18 @@ const EFFECTS := {
 	"campfire_ember": {
 		"offset": Vector2(0.5, -34.0),
 		"loop": true,
+		"default_burst_duration": 0.40,
 	},
 	"candle_flicker": {
 		"offset": Vector2(0.0, -24.0),
 		"loop": true,
+		"default_burst_duration": 0.40,
 	},
 }
 
 static func get_frames(effect_name: String) -> SpriteFrames:
+	if _frames_cache.has(effect_name):
+		return _frames_cache[effect_name] as SpriteFrames
 	if not EFFECTS.has(effect_name):
 		push_warning("VfxLibrary: efeito desconhecido '%s'" % effect_name)
 		return null
@@ -73,7 +82,10 @@ static func get_frames(effect_name: String) -> SpriteFrames:
 	var res_path := "%s/%s_spriteframes.tres" % [VFX_DIR, effect_name]
 	if not ResourceLoader.exists(res_path):
 		return null
-	return ResourceLoader.load(res_path) as SpriteFrames
+	var sf := ResourceLoader.load(res_path) as SpriteFrames
+	if sf != null:
+		_frames_cache[effect_name] = sf
+	return sf
 
 
 static func _create_sprite(effect_name: String, opts: Dictionary) -> AnimatedSprite2D:
@@ -117,14 +129,23 @@ static func spawn_burst(anchor: Node, effect_name: String, world_pos: Vector2, o
 		(anim as Node2D).global_position = world_pos
 	anim.play(&"play")
 
-	var duration: float = float(opts.get("duration", 0.0))
 	var spec: Dictionary = EFFECTS[effect_name]
-	if not bool(spec["loop"]) and duration <= 0.0:
+	var is_looping: bool = bool(spec.get("loop", false))
+	var duration: float = float(opts.get("duration", 0.0))
+	if is_looping and duration <= 0.0:
+		duration = float(spec.get("default_burst_duration", 0.38))
+
+	if duration > 0.0:
+		var fade_time: float = clampf(float(opts.get("fade_out", minf(0.10, duration * 0.32))), 0.0, duration)
+		var hold_time: float = maxf(0.0, duration - fade_time)
+		var tween := anim.create_tween()
+		if hold_time > 0.0:
+			tween.tween_interval(hold_time)
+		if fade_time > 0.0:
+			tween.tween_property(anim, "modulate:a", 0.0, fade_time)
+		tween.tween_callback(anim.queue_free)
+	elif not is_looping:
 		anim.animation_finished.connect(anim.queue_free, CONNECT_ONE_SHOT)
-	elif duration > 0.0:
-		var tree := anim.get_tree()
-		if tree != null:
-			tree.create_timer(duration).timeout.connect(anim.queue_free, CONNECT_ONE_SHOT)
 	return anim
 
 

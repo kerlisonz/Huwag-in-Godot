@@ -3,6 +3,38 @@ extends Node
 const MIX_RATE := 22050
 const SFX_POOL_SIZE := 8
 const CROSSFADE_SEC := 0.85
+const GENERATED_AUDIO_DIR := "res://assets/audio/generated"
+
+const PREBAKED_STREAM_MAP := {
+	"sfx:ui_hover": "sfx_ui_move.res",
+	"sfx:ui_move": "sfx_ui_move.res",
+	"sfx:ui_select": "sfx_ui_select.res",
+	"sfx:save_chime": "sfx_ui_select.res",
+	"sfx:ui_back": "sfx_ui_back.res",
+	"sfx:ui_dialogue": "sfx_ui_dialogue.res",
+	"sfx:eye_open": "sfx_eye_open.res",
+	"sfx:heartbeat_muffled": "sfx_heartbeat_muffled.res",
+	"sfx:footstep": "sfx_footstep.res",
+	"sfx:vhs_glitch": "sfx_vhs_glitch.res",
+	"sfx:water_splash": "sfx_water_splash.res",
+	"sfx:water_cast": "sfx_water_splash.res",
+	"sfx:fire_douse": "sfx_fire_douse.res",
+	"sfx:santelmo_cry": "sfx_santelmo_cry.res",
+	"sfx:santelmo_defeat": "sfx_santelmo_defeat.res",
+	"sfx:boss_telegraph": "sfx_boss_telegraph.res",
+	"sfx:boss_roar": "sfx_boss_roar.res",
+	"sfx:act3_shatter": "sfx_act3_shatter.res",
+	"sfx:melee_hit": "sfx_melee_hit.res",
+	"sfx:swing_miss": "sfx_swing_miss.res",
+	"sfx:player_hurt": "sfx_player_hurt.res",
+	"amb:morning_ambience": "amb_morning_ambience.res",
+	"amb:afternoon_ambience": "amb_afternoon_ambience.res",
+	"amb:night_ambience": "amb_night_ambience.res",
+	"amb:forest_ambience": "amb_forest_ambience.res",
+	"amb:corrupted_ambience": "amb_corrupted_ambience.res",
+	"amb:fire_hazard": "amb_fire_hazard.res",
+	"amb:act3_ambience": "amb_act3_ambience.res",
+}
 
 const BGM_FILE_MAP := {
 	"title_theme": "res://assets/audio/bgm/dark_fog.mp3",
@@ -74,6 +106,7 @@ var _lp_tween: Tween = null
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_index: int = 0
 var _stream_cache: Dictionary = {}
+var _mp3_path_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -96,7 +129,22 @@ func _ready() -> void:
 func _setup_audio_buses() -> void:
 	_ensure_filtered_bus("Music", 14000.0, 0.34, -1.5)
 	_ensure_filtered_bus("Ambience", 1800.0, 0.30, -2.0)
-	_ensure_filtered_bus("SFX", 5400.0, 0.32, 0.0)
+	_ensure_filtered_bus("SFX", 4200.0, 0.32, 0.0)
+	var sfx_idx := AudioServer.get_bus_index("SFX")
+	if sfx_idx != -1:
+		var has_limiter := false
+		for i in range(AudioServer.get_bus_effect_count(sfx_idx)):
+			if AudioServer.get_bus_effect(sfx_idx, i) is AudioEffectLimiter:
+				var lim := AudioServer.get_bus_effect(sfx_idx, i) as AudioEffectLimiter
+				lim.ceiling_db = -1.5
+				lim.threshold_db = -3.0
+				has_limiter = true
+				break
+		if not has_limiter:
+			var lim := AudioEffectLimiter.new()
+			lim.ceiling_db = -1.5
+			lim.threshold_db = -3.0
+			AudioServer.add_bus_effect(sfx_idx, lim)
 
 
 func set_volumes(master: float, music: float, sfx: float) -> void:
@@ -401,17 +449,20 @@ func _crossfade_pair(outgoing: AudioStreamPlayer, incoming: AudioStreamPlayer, n
 
 
 func _load_mp3_looped(res_path: String) -> AudioStreamMP3:
+	if _mp3_path_cache.has(res_path):
+		return _mp3_path_cache[res_path] as AudioStreamMP3
 	var stream: AudioStreamMP3 = null
 	if ResourceLoader.exists(res_path):
-		var loaded := load(res_path)
+		var loaded := ResourceLoader.load(res_path)
 		if loaded is AudioStreamMP3:
-			stream = (loaded as AudioStreamMP3).duplicate() as AudioStreamMP3
+			stream = loaded as AudioStreamMP3
 	if stream == null:
 		var abs_path := ProjectSettings.globalize_path(res_path)
 		if FileAccess.file_exists(abs_path):
 			stream = AudioStreamMP3.load_from_file(abs_path)
 	if stream != null:
 		stream.loop = true
+		_mp3_path_cache[res_path] = stream
 	return stream
 
 
@@ -426,6 +477,14 @@ func _get_or_build_stream(key: String) -> AudioStream:
 			if mp3 != null:
 				_stream_cache[key] = mp3
 				return mp3
+
+	if PREBAKED_STREAM_MAP.has(key):
+		var baked_path := "%s/%s" % [GENERATED_AUDIO_DIR, str(PREBAKED_STREAM_MAP[key])]
+		if ResourceLoader.exists(baked_path):
+			var baked := ResourceLoader.load(baked_path) as AudioStream
+			if baked != null:
+				_stream_cache[key] = baked
+				return baked
 
 	var stream: AudioStream = null
 	match key:
@@ -522,9 +581,8 @@ func _make_wav(samples: PackedFloat32Array, loop: bool = false) -> AudioStreamWA
 	bytes.resize(samples.size() * 2)
 	for i in range(samples.size()):
 		var s := clampf(samples[i], -0.95, 0.95)
-		var pcm := int(round(s * 32767.0))
-		bytes[i * 2] = pcm & 0xFF
-		bytes[i * 2 + 1] = (pcm >> 8) & 0xFF
+		var pcm := clampi(int(round(s * 32767.0)), -32768, 32767)
+		bytes.encode_s16(i * 2, pcm)
 	wav.data = bytes
 	return wav
 
@@ -619,7 +677,8 @@ func _synth_water_splash() -> AudioStreamWAV:
 		lp = lerpf(lp, n, 0.09 + 0.08 * (1.0 - t))
 		var freq := lerpf(240.0, 145.0, t)
 		phase += TAU * freq / float(MIX_RATE)
-		arr[i] = (lp * 0.65 + sin(phase) * 0.35) * 0.30 * env
+		arr[i] = (lp * 0.65 + sin(phase) * 0.35) * env
+	_normalize_samples_peak(arr, 0.34)
 	return _make_wav(arr, false)
 
 
@@ -732,6 +791,27 @@ func _synth_act3_shatter() -> AudioStreamWAV:
 	return _make_wav(arr, false)
 
 
+func _normalize_samples_peak(samples: PackedFloat32Array, target_peak: float) -> void:
+	var count := samples.size()
+	if count == 0:
+		return
+	var fade_in := mini(32, count)
+	var fade_out := mini(88, count)
+	var peak := 0.0
+	for i in range(count):
+		var s := samples[i]
+		if i < fade_in:
+			s *= float(i) / float(fade_in)
+		if i >= count - fade_out:
+			s *= float(count - 1 - i) / float(maxi(1, fade_out))
+		samples[i] = s
+		peak = maxf(peak, absf(s))
+	if peak > 0.0001:
+		var scale := target_peak / peak
+		for i in range(count):
+			samples[i] *= scale
+
+
 func _synth_melee_hit() -> AudioStreamWAV:
 	var count := int(0.16 * MIX_RATE)
 	var arr := PackedFloat32Array()
@@ -749,8 +829,9 @@ func _synth_melee_hit() -> AudioStreamWAV:
 		var n := rng.randf_range(-1.0, 1.0)
 		lp += 0.34 * (n - lp)
 		var crack := lp * exp(-t * 28.0)
-		var blade := sin(bite_phase) * exp(-t * 16.0) * 0.32
-		arr[i] = clampf(tanh((sin(phase) * 0.80 * env + crack * 0.70 + blade) * 1.35), -0.95, 0.95)
+		var blade := sin(bite_phase) * exp(-t * 16.0) * 0.28
+		arr[i] = tanh((sin(phase) * 0.80 * env + crack * 0.66 + blade) * 0.85)
+	_normalize_samples_peak(arr, 0.42)
 	return _make_wav(arr, false)
 
 
@@ -775,7 +856,8 @@ func _synth_swing_whoosh() -> AudioStreamWAV:
 		lp_hi += a_hi * (n - lp_hi)
 		lp_lo += a_lo * (n - lp_lo)
 		phase += TAU * lerpf(280.0, 92.0, pow(t, 0.58)) / float(MIX_RATE)
-		arr[i] = clampf(tanh(((lp_hi - lp_lo) * 1.5 + sin(phase) * 0.48) * env * 1.2), -0.95, 0.95)
+		arr[i] = tanh(((lp_hi - lp_lo) * 1.15 + sin(phase) * 0.48) * env * 0.85)
+	_normalize_samples_peak(arr, 0.38)
 	return _make_wav(arr, false)
 
 

@@ -38,6 +38,11 @@ var _heart_pulse_time: float = 0.0
 var _hp_segments: int = 6
 var _ui_mode: String = "normal"
 var _defeat_handled: bool = false
+var _was_low_hp_pulsing: bool = false
+var _last_afternoon_mix: float = -1.0
+var _last_night_mix: float = -1.0
+var _cached_place_scene_path: String = ""
+var _cached_place_name: String = "Quarto de Huwag"
 
 enum SleepFlowState {
 	NORMAL = 0,
@@ -104,12 +109,14 @@ func _process(delta: float) -> void:
 			status_label.visible = false
 
 	if _hp_segments > 0 and _hp_segments <= 2:
+		_was_low_hp_pulsing = true
 		_heart_pulse_time += delta * 7.5
 		var pulse := 0.5 + 0.5 * sin(_heart_pulse_time)
 		if heart_1:
 			heart_1.modulate = Color(1.0, 0.55 + 0.45 * pulse, 0.55 + 0.45 * pulse, 1.0)
 			heart_1.position.y = -1.0 if sin(_heart_pulse_time * 1.5) > 0.35 else 0.0
-	else:
+	elif _was_low_hp_pulsing:
+		_was_low_hp_pulsing = false
 		_heart_pulse_time = 0.0
 		if heart_1:
 			heart_1.modulate = Color.WHITE
@@ -444,8 +451,29 @@ func _on_higher_dose_changed(active: bool) -> void:
 
 
 func _on_clock_minute_changed(_mins: int, _hhmm: String) -> void:
-	_apply_shader_mode(GameState.perception_mode)
-	_update_hud()
+	_update_clock_label()
+	if perception_rect == null or perception_rect.material == null:
+		return
+	var mat := perception_rect.material as ShaderMaterial
+	if mat == null:
+		return
+	var mode: int = GameState.perception_mode
+	var higher_dose: bool = GameState.has_method("is_higher_dose") and GameState.is_higher_dose()
+	var is_act3_unfiltered: bool = (mode == GameState.PerceptionMode.UNFILTERED_ACT3) or (GameState.has_method("is_unfiltered_act3") and GameState.is_unfiltered_act3())
+	if is_act3_unfiltered:
+		return
+	var aft_f: float = GameState.get_afternoon_factor() if GameState.has_method("get_afternoon_factor") else 0.0
+	var night_f: float = GameState.get_night_factor() if GameState.has_method("get_night_factor") else 0.0
+	if mode == GameState.PerceptionMode.FILTERED_AFTERNOON:
+		aft_f = maxf(aft_f, 0.55)
+	var target_aft := aft_f * 0.30 if higher_dose else aft_f
+	var target_night := minf(0.16, night_f * 0.18 + 0.05) if higher_dose else night_f * 0.36
+	if absf(target_aft - _last_afternoon_mix) >= 0.002:
+		_last_afternoon_mix = target_aft
+		mat.set_shader_parameter("afternoon_mix", target_aft)
+	if absf(target_night - _last_night_mix) >= 0.002:
+		_last_night_mix = target_night
+		mat.set_shader_parameter("night_mix", target_night)
 
 
 func _on_day_period_changed(_period: String) -> void:
@@ -574,6 +602,8 @@ func _apply_shader_mode(mode: int) -> void:
 	var is_act3_unfiltered: bool = (mode == GameState.PerceptionMode.UNFILTERED_ACT3) or (GameState.has_method("is_unfiltered_act3") and GameState.is_unfiltered_act3())
 	var is_vhs_scene := _current_scene_path.ends_with("vhs_memory_minigame.tscn")
 	if is_act3_unfiltered:
+		_last_afternoon_mix = 0.0
+		_last_night_mix = 0.0
 		mat.set_shader_parameter("afternoon_mix", 0.0)
 		mat.set_shader_parameter("night_mix", 0.0)
 		mat.set_shader_parameter("unfiltered_mix", 1.0)
@@ -585,12 +615,16 @@ func _apply_shader_mode(mode: int) -> void:
 			aft_f = maxf(aft_f, 0.55)
 		mat.set_shader_parameter("unfiltered_mix", 0.0)
 		if higher_dose:
-			mat.set_shader_parameter("afternoon_mix", aft_f * 0.30)
-			mat.set_shader_parameter("night_mix", minf(0.16, night_f * 0.18 + 0.05))
+			_last_afternoon_mix = aft_f * 0.30
+			_last_night_mix = minf(0.16, night_f * 0.18 + 0.05)
+			mat.set_shader_parameter("afternoon_mix", _last_afternoon_mix)
+			mat.set_shader_parameter("night_mix", _last_night_mix)
 			mat.set_shader_parameter("corruption_mix", 0.65)
 		else:
-			mat.set_shader_parameter("afternoon_mix", aft_f)
-			mat.set_shader_parameter("night_mix", night_f * 0.36)
+			_last_afternoon_mix = aft_f
+			_last_night_mix = night_f * 0.36
+			mat.set_shader_parameter("afternoon_mix", _last_afternoon_mix)
+			mat.set_shader_parameter("night_mix", _last_night_mix)
 			mat.set_shader_parameter("corruption_mix", 0.0)
 	if is_vhs_scene:
 		mat.set_shader_parameter("vhs_scanline_alpha", 0.14)
@@ -729,6 +763,28 @@ func _update_stamina_hud() -> void:
 	else:
 		stamina_fill.color = Color("#5CC8E8")
 
+func _update_clock_label() -> void:
+	if act_place_label == null:
+		return
+	if _cached_place_scene_path != _current_scene_path:
+		_cached_place_scene_path = _current_scene_path
+		var place_name := "Quarto de Huwag"
+		if _current_scene_path.ends_with("StreetPreview.tscn"):
+			place_name = "Rua de Agdangan"
+		elif _current_scene_path.ends_with("FireStation.tscn"):
+			place_name = "Quartel dos Bombeiros"
+		elif _current_scene_path.ends_with("ForestCorridor.tscn") or _current_scene_path.ends_with("forest_trail.tscn"):
+			place_name = "Trilha da Floresta"
+		elif _current_scene_path.ends_with("ForestClearing.tscn") or _current_scene_path.ends_with("forest_clearing.tscn"):
+			place_name = "Clareira da Lagoa"
+		elif _current_scene_path.find("vhs_memory") != -1:
+			place_name = "Memória / Pesadelo"
+		_cached_place_name = place_name
+
+	var clock_str: String = GameState.get_formatted_time() if GameState.has_method("get_formatted_time") else "06:30"
+	act_place_label.text = "%s · %s" % [clock_str, _cached_place_name]
+
+
 func _update_hud() -> void:
 	_update_hud_visibility()
 	if _heart_textures.is_empty():
@@ -754,18 +810,4 @@ func _update_hud() -> void:
 		skills_label.visible = heal_count > 0
 		skills_label.text = "Cura×%d" % heal_count if heal_count > 0 else ""
 
-	if act_place_label:
-		var place_name := "Quarto de Huwag"
-		if _current_scene_path.ends_with("StreetPreview.tscn"):
-			place_name = "Rua de Agdangan"
-		elif _current_scene_path.ends_with("FireStation.tscn"):
-			place_name = "Quartel dos Bombeiros"
-		elif _current_scene_path.ends_with("ForestCorridor.tscn") or _current_scene_path.ends_with("forest_trail.tscn"):
-			place_name = "Trilha da Floresta"
-		elif _current_scene_path.ends_with("ForestClearing.tscn") or _current_scene_path.ends_with("forest_clearing.tscn"):
-			place_name = "Clareira da Lagoa"
-		elif _current_scene_path.find("vhs_memory") != -1:
-			place_name = "Memória / Pesadelo"
-
-		var clock_str: String = GameState.get_formatted_time() if GameState.has_method("get_formatted_time") else "06:30"
-		act_place_label.text = "%s · %s" % [clock_str, place_name]
+	_update_clock_label()

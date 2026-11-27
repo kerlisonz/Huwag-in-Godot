@@ -13,6 +13,7 @@ static var _ui_font_cache: Font = null
 static var _title_font_cache: Font = null
 static var _box_tex_cache: Dictionary = {}
 static var _hand_cursor_cache: ImageTexture = null
+static var _heart_textures_cache: Dictionary = {}
 
 const PALETTE_NORMAL := {
 	"bg": Color("#000000", 1.0),
@@ -198,6 +199,8 @@ static func build_omori_hand_cursor_texture() -> Texture2D:
 
 
 static func build_heart_textures() -> Dictionary:
+	if not _heart_textures_cache.is_empty():
+		return _heart_textures_cache
 	## Gera 3 texturas pixel-art 13x12 (full, half, empty) com contorno branco/escuro nítido.
 	var mask: Array[String] = [
 		"..kkk...kkk..",
@@ -255,7 +258,8 @@ static func build_heart_textures() -> Dictionary:
 					else:
 						img.set_pixel(x, y, empty_mid)
 		result[kind] = ImageTexture.create_from_image(img)
-	return result
+	_heart_textures_cache = result
+	return _heart_textures_cache
 
 
 static func build_down_arrow_texture(_fill_col: Color, _border_col: Color = Color("#FFFFFF")) -> Texture2D:

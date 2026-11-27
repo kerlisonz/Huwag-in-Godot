@@ -10,6 +10,7 @@ const WATCHING_EYE_SCRIPT := preload("res://scripts/components/watching_eye.gd")
 
 static var _tex_cache: Dictionary = {}
 static var _light_tex_cache: Dictionary = {}
+static var _pusa_frames_cache: Dictionary = {}
 
 
 static func is_act3_unfiltered() -> bool:
@@ -88,19 +89,30 @@ static func apply_wind_sway(spr: CanvasItem, phase: float = 0.0, strength: float
 	spr.material = mat
 
 
-static func get_radial_light_texture(diameter: int = 128) -> ImageTexture:
+static func get_radial_light_texture(diameter: int = 128) -> Texture2D:
 	if _light_tex_cache.has(diameter):
-		return _light_tex_cache[diameter]
-	var img := Image.create_empty(diameter, diameter, false, Image.FORMAT_RGBA8)
-	var center := Vector2(diameter * 0.5, diameter * 0.5)
-	var radius := diameter * 0.5
-	for y in range(diameter):
-		for x in range(diameter):
-			var d := Vector2(x + 0.5, y + 0.5).distance_to(center) / radius
-			var a := clampf(1.0 - d, 0.0, 1.0)
-			a = pow(a, 1.85)
-			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
-	var tex := ImageTexture.create_from_image(img)
+		return _light_tex_cache[diameter] as Texture2D
+	var grad := Gradient.new()
+	var offsets := PackedFloat32Array()
+	var colors := PackedColorArray()
+	var stop_count := 16
+	offsets.resize(stop_count)
+	colors.resize(stop_count)
+	for i in range(stop_count):
+		var t := float(i) / float(stop_count - 1)
+		var a := pow(clampf(1.0 - t, 0.0, 1.0), 1.85)
+		offsets[i] = t
+		colors[i] = Color(1.0, 1.0, 1.0, a)
+	grad.offsets = offsets
+	grad.colors = colors
+
+	var tex := GradientTexture2D.new()
+	tex.width = diameter
+	tex.height = diameter
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(0.5, 0.0)
+	tex.gradient = grad
 	_light_tex_cache[diameter] = tex
 	return tex
 
@@ -152,11 +164,14 @@ static func get_prop_texture(kind: String, distorted: bool = false) -> ImageText
 
 
 static func _px_rect(img: Image, x0: int, y0: int, w: int, h: int, col: Color) -> void:
-	var iw := img.get_width()
-	var ih := img.get_height()
-	for y in range(maxi(0, y0), mini(ih, y0 + h)):
-		for x in range(maxi(0, x0), mini(iw, x0 + w)):
-			img.set_pixel(x, y, col)
+	var rx0 := maxi(0, x0)
+	var ry0 := maxi(0, y0)
+	var rx1 := mini(img.get_width(), x0 + w)
+	var ry1 := mini(img.get_height(), y0 + h)
+	var rw := rx1 - rx0
+	var rh := ry1 - ry0
+	if rw > 0 and rh > 0:
+		img.fill_rect(Rect2i(rx0, ry0, rw, rh), col)
 
 
 static func _outline_rect(img: Image, x0: int, y0: int, w: int, h: int, fill: Color, border: Color) -> void:
@@ -1215,6 +1230,8 @@ static func _build_pusa_cat_frame_image(frame_idx: int, dist: bool) -> Image:
 
 
 static func build_pusa_cat_frames(distorted: bool = false) -> SpriteFrames:
+	if _pusa_frames_cache.has(distorted):
+		return _pusa_frames_cache[distorted] as SpriteFrames
 	var sf := SpriteFrames.new()
 	if not sf.has_animation("idle"):
 		sf.add_animation("idle")
@@ -1227,5 +1244,6 @@ static func build_pusa_cat_frames(distorted: bool = false) -> SpriteFrames:
 		tex_cache[f] = ImageTexture.create_from_image(_build_pusa_cat_frame_image(f, distorted))
 	for f_id in seq:
 		sf.add_frame("idle", tex_cache[f_id])
+	_pusa_frames_cache[distorted] = sf
 	return sf
 

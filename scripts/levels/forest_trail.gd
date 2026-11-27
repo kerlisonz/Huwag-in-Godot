@@ -395,11 +395,6 @@ func _setup_interactables_and_pickups() -> void:
 	_create_calm_pickup("pickup_trail_creek", Vector2(976, 628))
 	_create_calm_pickup("pickup_trail_pit", Vector2(2016, 224))
 
-	if not RetroLevelHelpers.is_act3_unfiltered():
-		_create_interactable("Vestigios_Santelmo", "Brasas de Santelmo", "Observar", Vector2(308, 392), 26.0, func() -> void:
-			_on_sign_interacted("Vestigios_Santelmo")
-		)
-
 
 func _create_calm_pickup(pickup_key: String, pos: Vector2) -> void:
 	if not Engine.is_editor_hint() and GameState.get_self_switch("forest_trail", pickup_key):
@@ -497,23 +492,6 @@ func _on_sign_interacted(id: String) -> void:
 			)
 			request_dialogue.emit([{"speaker": "Huwag Matitiis", "expression": "scared" if higher else "worried", "text": txt}], Callable())
 
-		"Vestigios_Santelmo":
-			if higher:
-				request_dialogue.emit([
-					{
-						"speaker": "Santelmo",
-						"expression": "distorted",
-						"text": "As línguas de fogo crepitam em voz aguda entre os galhos secos:\n\"Corre na frente, Huwag... deixa a brasa alcançar o resto da equipe outra vez.\""
-					}
-				], Callable())
-			else:
-				request_dialogue.emit([
-					{
-						"speaker": "Santelmo",
-						"text": "(Uma chama errante paira sobre as folhas úmidas sem queimá-las. O clarão zune como rádio fora de sintonia — água e golpes precisos podem apagá-lo.)"
-					}
-				], Callable())
-
 
 func _spawn_expanded_forest_enemies() -> void:
 	if ysort_obstacles == null:
@@ -579,12 +557,17 @@ func _collect_santelmos() -> void:
 func _on_forest_santelmo_defeated(_pos: Vector2, santelmo_id: String) -> void:
 	if GameState.is_unfiltered_act3():
 		return
+	var was_unlocked := GameState.are_all_forest_santelmos_defeated()
 	GameState.mark_forest_santelmo_defeated(santelmo_id)
+	var req: int = GameState.FOREST_SANTELMO_REQUIRED
+	var defeated: int = GameState.get_defeated_forest_santelmo_count()
 	var rem := GameState.get_remaining_forest_santelmo_count()
 	if rem > 0:
-		GameState.notification_requested.emit("Santelmo purificado! Restam %d de 16 para liberar a Guardiã da Lagoa." % rem)
+		GameState.notification_requested.emit("Santelmo purificado! (%d/%d) Restam %d para liberar a Guardiã da Lagoa." % [defeated, req, rem])
+	elif not was_unlocked:
+		GameState.notification_requested.emit("%d Santelmos purificados! A barreira da Lagoa Azul foi dissipada." % req)
 	else:
-		GameState.notification_requested.emit("Todos os 16 Santelmos extintos! A barreira da Lagoa Azul foi dissipada.")
+		GameState.notification_requested.emit("Santelmo purificado! (%d/%d na floresta — passagem da Lagoa já liberada)." % [defeated, GameState.FOREST_SANTELMO_TOTAL])
 
 
 func _spawn_higher_dose_stalker() -> void:

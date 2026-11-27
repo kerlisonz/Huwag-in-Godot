@@ -62,6 +62,10 @@ var _patrol_wait: float = 0.0
 var _twitch_timer: float = 0.0
 var _facing_row: int = 0
 var _warned_missing_player: bool = false
+var _cached_gs: Node = null
+var _cached_am: Node = null
+var _cached_player: Node2D = null
+var _last_modulate: Color = Color(-1.0, -1.0, -1.0, -1.0)
 
 @onready var sprite: Sprite2D = $Sprite2D
 @onready var anim_sprite: AnimatedSprite2D = get_node_or_null("AnimatedSprite") as AnimatedSprite2D
@@ -220,6 +224,7 @@ func refresh_visual_state() -> void:
 		target_mod = Color(1.0, 0.72, 0.72, 1.0)
 	elif active_dist:
 		target_mod = Color(0.95, 0.88, 0.90, 1.0)
+	_last_modulate = target_mod
 	if sprite != null:
 		sprite.modulate = target_mod
 	if anim_sprite != null:
@@ -351,10 +356,12 @@ func _physics_process(delta: float) -> void:
 		mod_col = Color(1.0, 0.72, 0.72, 1.0)
 	elif is_distorted:
 		mod_col = Color(0.95, 0.88, 0.90, 1.0)
-	if sprite != null:
-		sprite.modulate = mod_col
-	if anim_sprite != null:
-		anim_sprite.modulate = mod_col
+	if mod_col != _last_modulate:
+		_last_modulate = mod_col
+		if sprite != null:
+			sprite.modulate = mod_col
+		if anim_sprite != null:
+			anim_sprite.modulate = mod_col
 
 	if _attack_anim_timer > 0.0:
 		_attack_anim_timer = maxf(0.0, _attack_anim_timer - delta)
@@ -366,7 +373,9 @@ func _physics_process(delta: float) -> void:
 
 
 func _get_game_state() -> Node:
-	return get_node_or_null("/root/GameState")
+	if (_cached_gs == null or not is_instance_valid(_cached_gs)) and is_inside_tree():
+		_cached_gs = get_node_or_null("/root/GameState")
+	return _cached_gs
 
 
 func _get_intoxication_level() -> int:
@@ -379,16 +388,20 @@ func _get_intoxication_level() -> int:
 
 
 func _get_audio_manager() -> Node:
-	return get_node_or_null("/root/AudioManager")
+	if (_cached_am == null or not is_instance_valid(_cached_am)) and is_inside_tree():
+		_cached_am = get_node_or_null("/root/AudioManager")
+	return _cached_am
 
 
 func _find_valid_player() -> Node2D:
+	if _cached_player != null and is_instance_valid(_cached_player) and _cached_player.is_inside_tree() and not _cached_player.is_queued_for_deletion():
+		return _cached_player
 	if not is_inside_tree() or get_tree() == null:
 		return null
-	var players := get_tree().get_nodes_in_group("player")
-	for p in players:
-		if p is Node2D and is_instance_valid(p) and (p as Node).is_inside_tree() and not (p as Node).is_queued_for_deletion():
-			return p as Node2D
+	var p := get_tree().get_first_node_in_group("player")
+	if p is Node2D and is_instance_valid(p) and (p as Node).is_inside_tree() and not (p as Node).is_queued_for_deletion():
+		_cached_player = p as Node2D
+		return _cached_player
 	return null
 
 
@@ -621,8 +634,8 @@ func _apply_damage(damage: int, from_pos: Vector2, _is_water: bool) -> void:
 	var kb := (global_position - from_pos).normalized()
 	_knockback_vel = kb * 175.0
 	var am := _get_audio_manager()
-	if am != null and am.has_method("play_sfx"):
-		am.play_sfx("melee_hit")
+	if _is_water and am != null and am.has_method("play_sfx"):
+		am.play_sfx("water_splash", -8.5)
 	print("[NpcEntity][%s] HP restante: %d/%d" % [npc_id, _hp, hostile_max_hp])
 	if _hp <= 0:
 		_on_defeated()

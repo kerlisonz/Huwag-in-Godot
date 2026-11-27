@@ -45,6 +45,12 @@ var _town_props_layer: TileMapLayer = null
 var _mission_interactables: Dictionary = {}
 var _npc_mission_badges: Dictionary = {}
 var _blink_timer: float = 0.0
+var _wires_redraw_accum: float = 0.0
+var _wires_last_distorted: bool = false
+var _exit_forest_area: Area2D = null
+var _forest_entry_prompt_open: bool = false
+var _forest_entry_saw_dialogue_active: bool = false
+var _forest_entry_cooldown: float = 0.0
 
 
 class OverheadWiresDrawer extends Node2D:
@@ -53,6 +59,14 @@ class OverheadWiresDrawer extends Node2D:
 	var drop_targets: Array[Dictionary] = []
 	var phase_time: float = 0.0
 	var is_distorted: bool = false
+	var _span_pts: PackedVector2Array = PackedVector2Array()
+	var _drop_pts: PackedVector2Array = PackedVector2Array()
+	var _loose_pts: PackedVector2Array = PackedVector2Array()
+
+	func _init() -> void:
+		_span_pts.resize(11)
+		_drop_pts.resize(7)
+		_loose_pts.resize(3)
 
 	func _draw() -> void:
 		var cable_main := Color(0.05, 0.06, 0.09, 0.90) if not is_distorted else Color(0.06, 0.05, 0.14, 0.94)
@@ -60,10 +74,21 @@ class OverheadWiresDrawer extends Node2D:
 		var coil_col := Color(0.04, 0.05, 0.07, 0.95)
 		var top_y := 326.0
 
+		var min_x := -100000.0
+		var max_x := 100000.0
+		var vp := get_viewport()
+		var cam := vp.get_camera_2d() if vp != null else null
+		if cam != null:
+			var cx := cam.get_screen_center_position().x
+			min_x = cx - 420.0
+			max_x = cx + 420.0
+
 		# Feixes de fios principais emaranhados conectando postes sequenciais
 		for i in range(pole_xs.size() - 1):
 			var x0 := pole_xs[i]
 			var x1 := pole_xs[i + 1]
+			if x1 < min_x or x0 > max_x:
+				continue
 			var cable_count := 4 + (i % 3)
 			for c in range(cable_count):
 				var y_off0 := top_y + float(c % 3) * 3.0
@@ -71,20 +96,20 @@ class OverheadWiresDrawer extends Node2D:
 				var sag := 10.0 + float(c) * 4.5 + sin(x0 * 0.07 + float(c)) * 3.5
 				var col := cable_main if (c % 2 == 0) else cable_sec
 				var width := 1.4 if (c == 0) else 1.0
-				var pts := PackedVector2Array()
-				var steps := 10
-				for s in range(steps + 1):
-					var t := float(s) / float(steps)
+				for s in range(11):
+					var t := float(s) * 0.1
 					var px := lerpf(x0, x1, t)
 					var arch := sin(t * PI)
 					var sway := sin(phase_time * (1.4 + float(c) * 0.25) + x0 * 0.02 + float(c)) * 1.4 * arch
 					var py := lerpf(y_off0, y_off1, t) + arch * sag + sway
-					pts.append(Vector2(px, py))
-				draw_polyline(pts, col, width, false)
+					_span_pts[s] = Vector2(px, py)
+				draw_polyline(_span_pts, col, width, false)
 
 		# Rolos de fio sobressalente e feixes nos isoladores de cada poste
 		for i in range(pole_xs.size()):
 			var px := pole_xs[i]
+			if px < min_x or px > max_x:
+				continue
 			draw_circle(Vector2(px + 3.0, top_y + 4.0), 3.0, coil_col)
 			if i % 2 == 0:
 				draw_circle(Vector2(px - 3.0, top_y + 6.0), 2.2, cable_sec)
@@ -93,27 +118,28 @@ class OverheadWiresDrawer extends Node2D:
 		for d in drop_targets:
 			var from_pt: Vector2 = d["from"]
 			var to_pt: Vector2 = d["to"]
+			if maxf(from_pt.x, to_pt.x) < min_x or minf(from_pt.x, to_pt.x) > max_x:
+				continue
 			var sag_drop: float = float(d.get("sag", 9.0))
-			var pts := PackedVector2Array()
 			for s in range(7):
 				var t := float(s) / 6.0
 				var arch := sin(t * PI)
 				var sway := sin(phase_time * 1.8 + from_pt.x * 0.03) * 0.9 * arch
-				pts.append(from_pt.lerp(to_pt, t) + Vector2(0.0, arch * sag_drop + sway))
-			draw_polyline(pts, cable_sec, 1.0, false)
+				_drop_pts[s] = from_pt.lerp(to_pt, t) + Vector2(0.0, arch * sag_drop + sway)
+			draw_polyline(_drop_pts, cable_sec, 1.0, false)
 
 		# Fios soltos/rompidos balançando nos postes danificados
 		for dx in dead_xs:
+			if dx < min_x or dx > max_x:
+				continue
 			for k in range(2):
 				var anchor := Vector2(dx + (2.0 if k == 0 else -2.0), top_y + 3.0)
 				var wire_len := 24.0 + float(k) * 11.0
 				var swing := sin(phase_time * (2.6 + float(k) * 0.7) + dx * 0.05) * 4.5
-				var pts := PackedVector2Array([
-					anchor,
-					anchor + Vector2(swing * 0.45, wire_len * 0.55),
-					anchor + Vector2(swing, wire_len)
-				])
-				draw_polyline(pts, cable_main, 1.2, false)
+				_loose_pts[0] = anchor
+				_loose_pts[1] = anchor + Vector2(swing * 0.45, wire_len * 0.55)
+				_loose_pts[2] = anchor + Vector2(swing, wire_len)
+				draw_polyline(_loose_pts, cable_main, 1.2, false)
 
 
 func _ready() -> void:
@@ -169,6 +195,7 @@ func _setup_editor_preview() -> void:
 	_beacon_light = null
 	_wires_drawer = null
 	_town_props_layer = null
+	_exit_forest_area = null
 	_mission_interactables.clear()
 	_npc_mission_badges.clear()
 	var orig_gn := ground_normal
@@ -197,6 +224,16 @@ func _setup_editor_preview() -> void:
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
+	if _forest_entry_cooldown > 0.0:
+		_forest_entry_cooldown = maxf(0.0, _forest_entry_cooldown - delta)
+	if _forest_entry_prompt_open:
+		var dlg_active := bool(GameState.get("dialogue_active"))
+		if dlg_active:
+			_forest_entry_saw_dialogue_active = true
+		elif _forest_entry_saw_dialogue_active:
+			_forest_entry_prompt_open = false
+			_forest_entry_saw_dialogue_active = false
+			_forest_entry_cooldown = maxf(_forest_entry_cooldown, 0.25)
 	_blink_timer += delta
 	if _beacon_light != null:
 		var pulse := 0.55 + 0.40 * absf(sin(_blink_timer * 3.4))
@@ -219,7 +256,11 @@ func _process(delta: float) -> void:
 	if _wires_drawer != null:
 		_wires_drawer.phase_time = _blink_timer
 		_wires_drawer.is_distorted = higher
-		_wires_drawer.queue_redraw()
+		_wires_redraw_accum += delta
+		if _wires_redraw_accum >= 0.05 or higher != _wires_last_distorted:
+			_wires_redraw_accum = fmod(_wires_redraw_accum, 0.05)
+			_wires_last_distorted = higher
+			_wires_drawer.queue_redraw()
 
 	# Pulso suave nos marcadores de missão ativos da rua
 	var bob := sin(_blink_timer * 4.2) * 2.0
@@ -550,7 +591,7 @@ func _build_forest_backdrop() -> void:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261119
-	var row_ys := [26.0, 48.0, 70.0, 92.0, 114.0, 136.0, 158.0, 180.0, 202.0, 224.0]
+	var row_ys := [114.0, 136.0, 158.0, 180.0, 202.0, 224.0]
 	var row_idx := 0
 	for base_y in row_ys:
 		var x := 252.0 + (13.0 if row_idx % 2 == 1 else 0.0)
@@ -576,7 +617,7 @@ func _build_forest_backdrop() -> void:
 
 	# Borda leste: mata densa acima e abaixo da estrada de terra (y 392..512 permanece aberta)
 	var east_rows: Array[float] = []
-	var ey := 26.0
+	var ey := 114.0
 	while ey <= 386.0:
 		east_rows.append(ey)
 		ey += 22.0
@@ -988,13 +1029,36 @@ func _setup_interactables() -> void:
 	_add_interactable("Karinderya_Triciclo", "Triciclo", "Examinar", Vector2(904, 436), Vector2(38, 24))
 	_add_interactable("Igreja_Agdangan", "Igreja de Agdangan", "Observar", Vector2(1192, 330), Vector2(42, 28))
 	_add_interactable("Cais_Praia", "Píer dos Pescadores", "Olhar", Vector2(160, 440), Vector2(38, 28))
-	_add_interactable("Estrada_Floresta", "Estrada para a Floresta", "Seguir", Vector2(1748, 448), Vector2(40, 88))
+	_add_interactable("Estrada_Floresta", "Estrada para a Floresta", "Seguir", Vector2(1772, 456), Vector2(56, 164))
 
 	# Pontos objetivos das 3 missões simples do Ato 2 (visíveis apenas quando cada missão está aberta no Modo Normal)
 	_add_mission_interactable("Missao_Suprimentos_Nena", "Suprimentos e Água (Aling Nena)", "Pegar", Vector2(624, 370), Vector2(34, 26))
 	_add_mission_interactable("Missao_Cesto_Carding", "Cesto e Corda de Pesca", "Recolher", Vector2(182, 396), Vector2(36, 28))
 	_add_mission_interactable("Missao_Aviso_Igreja", "Aviso BFP e Lanterna da Praça", "Fixar", Vector2(1218, 376), Vector2(36, 26))
 	_sync_mission_markers()
+	_setup_forest_border_trigger()
+
+
+func _setup_forest_border_trigger() -> void:
+	if Engine.is_editor_hint():
+		return
+	if _exit_forest_area != null and is_instance_valid(_exit_forest_area):
+		return
+	var area := Area2D.new()
+	area.name = "ExitToForestArea"
+	area.position = Vector2(1778.0, 456.0)
+	area.collision_layer = 0
+	area.collision_mask = 2
+	area.monitoring = true
+	area.monitorable = false
+	var col := CollisionShape2D.new()
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(36.0, 164.0)
+	col.shape = shape
+	area.add_child(col)
+	area.body_entered.connect(_on_exit_forest_area_body_entered)
+	add_child(area)
+	_exit_forest_area = area
 
 
 func _add_mission_interactable(id: String, title_text: String, verb_text: String, pos: Vector2, box_size: Vector2) -> void:
@@ -1219,6 +1283,7 @@ func _apply_visual_atmosphere() -> void:
 
 	if _wires_drawer != null:
 		_wires_drawer.is_distorted = higher
+		_wires_last_distorted = higher
 		_wires_drawer.queue_redraw()
 
 	if has_node("/root/AudioManager"):
@@ -1662,33 +1727,73 @@ func _on_interactable_triggered(id: String) -> void:
 				}], Callable())
 
 		"Estrada_Floresta":
-			if ato == 1 and not GameState.get_switch("002_Chefe_Ato1_apresentado"):
-				request_dialogue.emit([{
-					"speaker": "Huwag Matitiis",
-					"text": "Preciso me apresentar ao Capitão Reyes no Quartel BFP antes de entrar na trilha da floresta."
-				}], Callable())
-			elif ato == 2 and not GameState.get_switch("014_Floresta_liberada"):
-				request_dialogue.emit([{
-					"speaker": "Huwag Matitiis",
-					"text": "A barreira para a floresta aguarda autorização da BFP. Apoie um morador na rua e fale com o Capitão Reyes e a senhora no quartel."
-				}], Callable())
+			_trigger_forest_entrance(false)
+
+
+func _on_exit_forest_area_body_entered(body: Node2D) -> void:
+	if body != null and body.is_in_group("player"):
+		_trigger_forest_entrance(true)
+
+
+func _trigger_forest_entrance(from_border_touch: bool) -> void:
+	if _forest_entry_prompt_open or _forest_entry_cooldown > 0.0:
+		return
+	if bool(GameState.get("dialogue_active")) or bool(GameState.get("sleep_transition_active")):
+		return
+	if GameState.has_method("is_interaction_blocked") and bool(GameState.call("is_interaction_blocked")):
+		return
+
+	_forest_entry_prompt_open = true
+	_forest_entry_saw_dialogue_active = false
+	if player != null and is_instance_valid(player):
+		player.velocity = Vector2.ZERO
+
+	var finish_stay := func(_choice: int = -1) -> void:
+		_forest_entry_prompt_open = false
+		_forest_entry_saw_dialogue_active = false
+		_forest_entry_cooldown = 0.35
+		if player != null and is_instance_valid(player):
+			if from_border_touch or player.position.x > 1744.0:
+				player.position.x = minf(player.position.x, 1744.0)
+				if from_border_touch:
+					player.facing_dir = Vector2.LEFT
+			player.velocity = Vector2.ZERO
+
+	var ato: int = int(GameState.get_var("Ato", 1))
+	var act3 := GameState.is_unfiltered_act3()
+	var higher := _is_higher_dose_active()
+
+	if ato == 1 and not GameState.get_switch("002_Chefe_Ato1_apresentado"):
+		request_dialogue.emit([{
+			"speaker": "Huwag Matitiis",
+			"text": "Preciso me apresentar ao Capitão Reyes no Quartel BFP antes de entrar na trilha da floresta."
+		}], finish_stay)
+	elif ato == 2 and not GameState.get_switch("014_Floresta_liberada"):
+		request_dialogue.emit([{
+			"speaker": "Huwag Matitiis",
+			"text": "A barreira para a floresta aguarda autorização da BFP. Apoie um morador na rua e fale com o Capitão Reyes e a senhora no quartel."
+		}], finish_stay)
+	else:
+		var prompt_msg := (
+			"A trilha está silenciosa e sem fumaça agora. Seguir até a clareira pela última vez?"
+			if act3 else (
+				"Fumaça espessa e brasas sobem da mata leste. Entrar na floresta em chamas?"
+				if ato == 2 else
+				"A estrada de terra mergulha na escuridão da floresta ao leste. Seguir em frente?"
+			)
+		)
+		request_dialogue.emit([
+			{
+				"speaker": "Huwag Matitiis",
+				"expression": "scared" if higher else "determined",
+				"text": prompt_msg,
+				"choices": ["Seguir para a Floresta", "Ficar em Agdangan"]
+			}
+		], func(choice: int) -> void:
+			if choice == 0:
+				_forest_entry_prompt_open = false
+				_forest_entry_saw_dialogue_active = false
+				request_level_change.emit("res://scenes/levels/forest_trail.tscn", "from_city")
 			else:
-				var prompt_msg := (
-					"A trilha está silenciosa e sem fumaça agora. Seguir até a clareira pela última vez?"
-					if act3 else (
-						"Fumaça espessa e brasas sobem da mata leste. Entrar na floresta em chamas?"
-						if ato == 2 else
-						"A estrada de terra mergulha na escuridão da floresta ao leste. Seguir em frente?"
-					)
-				)
-				request_dialogue.emit([
-					{
-						"speaker": "Huwag Matitiis",
-						"expression": "scared" if higher else "determined",
-						"text": prompt_msg,
-						"choices": ["Seguir para a Floresta", "Ficar em Agdangan"]
-					}
-				], func(choice: int) -> void:
-					if choice == 0:
-						request_level_change.emit("res://scenes/levels/forest_trail.tscn", "from_city")
-				)
+				finish_stay.call(choice)
+		)

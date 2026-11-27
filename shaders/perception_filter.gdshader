@@ -81,24 +81,30 @@ void fragment() {
 	vec3 morning_col = mix(vec3(luma), c, 1.15) * vec3(1.02, 1.01, 0.98);
 
 	// 4. Fim de tarde: tonalidade âmbar-dourada e sombras arroxeadas
-	vec3 warm_tint = vec3(1.12, 0.86, 0.68);
-	vec3 shadow_tint = vec3(0.78, 0.66, 0.88);
-	vec3 afternoon_col = morning_col * mix(shadow_tint, warm_tint, clamp(luma * 1.35, 0.0, 1.0));
-
-	vec3 filtered_col = mix(morning_col, afternoon_col, afternoon_mix);
+	vec3 filtered_col = morning_col;
+	if (afternoon_mix > 0.001) {
+		vec3 warm_tint = vec3(1.12, 0.86, 0.68);
+		vec3 shadow_tint = vec3(0.78, 0.66, 0.88);
+		vec3 afternoon_col = morning_col * mix(shadow_tint, warm_tint, clamp(luma * 1.35, 0.0, 1.0));
+		filtered_col = mix(morning_col, afternoon_col, afternoon_mix);
+	}
 
 	// 5. Noite: contraste azulado-frio tenso sem ocultar elementos essenciais de gameplay
-	vec3 night_tint = vec3(0.68, 0.76, 0.95);
-	vec3 night_col = filtered_col * night_tint * vec3(0.85, 0.88, 0.94);
-	filtered_col = mix(filtered_col, night_col, night_mix);
+	if (night_mix > 0.001) {
+		vec3 night_tint = vec3(0.68, 0.76, 0.95);
+		vec3 night_col = filtered_col * night_tint * vec3(0.85, 0.88, 0.94);
+		filtered_col = mix(filtered_col, night_col, night_mix);
+	}
 
 	// 6. Ato 3 (Ato Sem Filtro): realidade crua, monocromática, desgastada e gasta
-	vec3 gray = vec3(luma * 0.85 + 0.04);
-	vec3 drained_col = mix(c, gray, 0.92);
-	drained_col = (drained_col - 0.5) * 0.88 + 0.44; // Reduz gama e meio-tom
-	drained_col *= vec3(0.92, 0.95, 0.98);
-
-	vec3 base_col = mix(filtered_col, drained_col, unfiltered_mix);
+	vec3 base_col = filtered_col;
+	if (unfiltered_mix > 0.001) {
+		vec3 gray = vec3(luma * 0.85 + 0.04);
+		vec3 drained_col = mix(c, gray, 0.92);
+		drained_col = (drained_col - 0.5) * 0.88 + 0.44; // Reduz gama e meio-tom
+		drained_col *= vec3(0.92, 0.95, 0.98);
+		base_col = mix(filtered_col, drained_col, unfiltered_mix);
+	}
 
 	// 6a. Modo Corrompido surreal: paleta fria/abissal com sombras índigo e violeta cadavérico (sem vermelho sangue)
 	if (corruption_mix > 0.001 && unfiltered_mix < 0.5) {

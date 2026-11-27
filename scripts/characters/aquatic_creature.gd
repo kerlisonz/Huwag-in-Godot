@@ -49,6 +49,10 @@ var _lunge_damage_applied: bool = false
 var _phase2_triggered: bool = false
 var _phase3_triggered: bool = false
 var _home_pos: Vector2 = Vector2.ZERO
+var _cached_player: Node2D = null
+var _cached_gs: Node = null
+var _was_drawing_boss: bool = false
+var _active_boss_vfx: Array[AnimatedSprite2D] = []
 
 @onready var sprite: AnimatedSprite2D = (get_node_or_null("AnimatedSprite2D") if has_node("AnimatedSprite2D") else get_node_or_null("Sprite2D")) as AnimatedSprite2D
 @onready var interact_area: Interactable = (get_node_or_null("CreatureInteractable") if has_node("CreatureInteractable") else get_node_or_null("Interactable")) as Interactable
@@ -66,6 +70,8 @@ func _ready() -> void:
 		sprite.position = Vector2(0.0, -10.0)
 		if sprite.sprite_frames and sprite.sprite_frames.has_animation("idle_down"):
 			sprite.play("idle_down")
+	if is_inside_tree():
+		_cached_gs = get_node_or_null("/root/GameState")
 	if interact_area:
 		interact_area.interaction_id = "Criatura_Lagoa"
 		interact_area.title = "Guardião da Lagoa Azul"
@@ -75,9 +81,10 @@ func _ready() -> void:
 
 
 func _is_dialogue_locked() -> bool:
-	if has_node("/root/GameState"):
-		var gs := get_node("/root/GameState")
-		if bool(gs.get("dialogue_active")) or bool(gs.get("sleep_transition_active")):
+	if (_cached_gs == null or not is_instance_valid(_cached_gs)) and is_inside_tree():
+		_cached_gs = get_node_or_null("/root/GameState")
+	if _cached_gs != null:
+		if bool(_cached_gs.get("dialogue_active")) or bool(_cached_gs.get("sleep_transition_active")):
 			return true
 	return false
 
@@ -88,7 +95,7 @@ func start_boss_fight() -> void:
 	var gs := get_node_or_null("/root/GameState")
 	if gs and gs.has_method("are_all_forest_santelmos_defeated") and not gs.is_unfiltered_act3() and not gs.are_all_forest_santelmos_defeated():
 		var rem: int = gs.get_remaining_forest_santelmo_count()
-		gs.notification_requested.emit("Derrote todos os %d Santelmos restantes na floresta antes de enfrentar a Guardiã." % rem)
+		gs.notification_requested.emit("Purifique mais %d Santelmo(s) na floresta antes de enfrentar a Guardiã." % rem)
 		return
 	is_hostile = true
 	boss_state = BossState.IDLE_COMBAT
@@ -106,7 +113,7 @@ func start_boss_fight() -> void:
 		interact_area.set_deferred("monitorable", false)
 	if has_node("/root/AudioManager"):
 		var am := get_node("/root/AudioManager")
-		am.play_sfx("boss_roar", -6.0)
+		am.play_sfx("boss_roar", -7.5)
 		if am.has_method("sync_adaptive_soundtrack"):
 			am.call("sync_adaptive_soundtrack", "forest_clearing", true)
 	queue_redraw()
@@ -139,12 +146,15 @@ func _physics_process(delta: float) -> void:
 	if not is_hostile or is_defeated:
 		velocity = Vector2.ZERO
 		_animate_guardian()
-		queue_redraw()
+		if _was_drawing_boss:
+			_was_drawing_boss = false
+			queue_redraw()
 		return
 
 	if _is_dialogue_locked():
 		velocity = Vector2.ZERO
 		_animate_guardian()
+		_was_drawing_boss = true
 		queue_redraw()
 		return
 
@@ -154,13 +164,17 @@ func _physics_process(delta: float) -> void:
 	_animate_guardian()
 	global_position.x = clampf(global_position.x, 160.0, 780.0)
 	global_position.y = clampf(global_position.y, 100.0, 440.0)
+	_was_drawing_boss = true
 	queue_redraw()
 
 
 func _find_player() -> Node2D:
+	if _cached_player != null and is_instance_valid(_cached_player) and _cached_player.is_inside_tree() and not _cached_player.is_queued_for_deletion():
+		return _cached_player
 	if not is_inside_tree() or get_tree() == null:
 		return null
-	return get_tree().get_first_node_in_group("player") as Node2D
+	_cached_player = get_tree().get_first_node_in_group("player") as Node2D
+	return _cached_player
 
 
 func _update_boss_fsm(delta: float) -> void:
@@ -232,22 +246,41 @@ func _begin_wave_telegraph(target_pos: Vector2) -> void:
 	_state_timer = 0.64 if current_phase >= 2 else 0.74
 	_wave_damage_applied = false
 	if has_node("/root/AudioManager"):
-		get_node("/root/AudioManager").play_sfx("boss_telegraph", -6.5)
+		get_node("/root/AudioManager").play_sfx("boss_telegraph", -7.5)
 	boss_attack_telegraphed.emit("wave", global_position, target_pos)
+
+
+func _track_boss_vfx(vfx: AnimatedSprite2D) -> void:
+	for i in range(_active_boss_vfx.size() - 1, -1, -1):
+		var old := _active_boss_vfx[i]
+		if old == null or not is_instance_valid(old) or old.is_queued_for_deletion():
+			_active_boss_vfx.remove_at(i)
+	if vfx != null and is_instance_valid(vfx):
+		_active_boss_vfx.append(vfx)
+
+
+func _clear_active_boss_vfx() -> void:
+	for vfx in _active_boss_vfx:
+		if vfx != null and is_instance_valid(vfx) and not vfx.is_queued_for_deletion():
+			vfx.queue_free()
+	_active_boss_vfx.clear()
 
 
 func _execute_wave_attack() -> void:
 	boss_state = BossState.ATTACK_WAVE
 	_state_timer = 0.34
 	if has_node("/root/AudioManager"):
-		get_node("/root/AudioManager").play_sfx("water_splash", -5.5)
+		get_node("/root/AudioManager").play_sfx("water_splash", -7.5)
 	for i in range(4):
 		var ang := float(i) * PI * 0.5 + PI * 0.25
 		var offset := Vector2(cos(ang), sin(ang)) * (wave_radius * 0.58)
-		VfxLibrary.spawn_burst(self, "water_splash", global_position + offset, {
+		var vfx := VfxLibrary.spawn_burst(self, "water_splash", global_position + offset, {
 			"scale": Vector2(0.75, 0.75),
+			"speed_scale": 2.6,
+			"duration": 0.55,
 			"z_index": 6,
 		})
+		_track_boss_vfx(vfx)
 
 
 func _check_wave_hit_on_player() -> void:
@@ -270,7 +303,7 @@ func _begin_lunge_telegraph(target_pos: Vector2) -> void:
 		_lunge_dir = Vector2.DOWN
 	_lunge_target = global_position + _lunge_dir * 105.0
 	if has_node("/root/AudioManager"):
-		get_node("/root/AudioManager").play_sfx("boss_telegraph", -6.0, 0.92)
+		get_node("/root/AudioManager").play_sfx("boss_telegraph", -7.5, 0.92)
 	boss_attack_telegraphed.emit("lunge", global_position, _lunge_target)
 
 
@@ -278,12 +311,15 @@ func _execute_lunge_attack() -> void:
 	boss_state = BossState.ATTACK_LUNGE
 	_state_timer = 0.34
 	if has_node("/root/AudioManager"):
-		get_node("/root/AudioManager").play_sfx("boss_roar", -7.0, 1.08)
-	VfxLibrary.spawn_burst(self, "water_jet", global_position, {
+		get_node("/root/AudioManager").play_sfx("boss_roar", -8.5, 1.08)
+	var vfx := VfxLibrary.spawn_burst(self, "water_jet", global_position, {
 		"rotation": _lunge_dir.angle(),
 		"scale": Vector2(0.95, 0.95),
+		"speed_scale": 1.35,
+		"duration": 0.34,
 		"z_index": 5,
 	})
+	_track_boss_vfx(vfx)
 
 
 func _check_lunge_hit_on_player() -> void:
@@ -395,11 +431,13 @@ func _apply_boss_damage(damage: int, from_pos: Vector2, _is_water: bool) -> void
 	if not _phase2_triggered and hp_ratio <= 0.62:
 		_phase2_triggered = true
 		current_phase = 2
+		_clear_active_boss_vfx()
 		_enter_staggered(0.65)
 		boss_phase_dialogue_requested.emit("phase_2")
 	elif not _phase3_triggered and hp_ratio <= 0.28:
 		_phase3_triggered = true
 		current_phase = 3
+		_clear_active_boss_vfx()
 		_enter_staggered(0.65)
 		boss_phase_dialogue_requested.emit("phase_3")
 
@@ -412,6 +450,7 @@ func _handle_boss_defeat() -> void:
 	boss_state = BossState.DEFEATED
 	velocity = Vector2.ZERO
 	_knockback_vel = Vector2.ZERO
+	_clear_active_boss_vfx()
 	remove_from_group("combat_target")
 	remove_from_group("water_target")
 	remove_from_group("enemies")
@@ -423,12 +462,14 @@ func _handle_boss_defeat() -> void:
 
 	if has_node("/root/AudioManager"):
 		var am := get_node("/root/AudioManager")
-		am.play_sfx("santelmo_defeat", -5.5)
+		am.play_sfx("santelmo_defeat", -6.5)
 		if am.has_method("sync_adaptive_soundtrack"):
 			am.call("sync_adaptive_soundtrack", "forest_clearing", false)
 
 	VfxLibrary.spawn_burst(self, "water_splash", global_position, {
 		"scale": Vector2(1.15, 1.15),
+		"speed_scale": 2.2,
+		"duration": 0.65,
 		"z_index": 7,
 	})
 	if interact_area:

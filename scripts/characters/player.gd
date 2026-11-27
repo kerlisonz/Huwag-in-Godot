@@ -131,6 +131,16 @@ var _using_v2_sprites: bool = false
 var _sheet_casual: Texture2D = null
 var _sheet_bfp: Texture2D = null
 var _pixel_font: Font = null
+var _cached_gs: Node = null
+var _last_forest_pos_sent: Vector2 = Vector2(-999999.0, -999999.0)
+var _prompt_initialized: bool = false
+var _last_prompt_visible: bool = false
+var _last_prompt_text: String = ""
+var _had_dynamic_draw: bool = false
+var _last_shadow_scale: float = -1.0
+var _last_drawn_dead: bool = false
+static var _unit_ellipse_pts: PackedVector2Array = PackedVector2Array()
+var _shadow_pts: PackedVector2Array = PackedVector2Array()
 
 # Efeitos visuais de feedback (acerto / erro / dano flutuante / esquiva)
 var _combat_fx: Array[Dictionary] = []
@@ -141,16 +151,13 @@ func _ready() -> void:
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	collision_layer = 2
 	collision_mask = 1
+	_cached_gs = get_node_or_null("/root/GameState")
 	if ResourceLoader.exists("res://assets/fonts/undertale-deltarune-extended-fixed.otf"):
 		_pixel_font = load("res://assets/fonts/undertale-deltarune-extended-fixed.otf") as Font
 	for key in HUWAG_V3_SPRITEFRAMES.keys():
 		var tres_path: String = str(HUWAG_V3_SPRITEFRAMES[key])
 		if ResourceLoader.exists(tres_path):
 			_v2_frames_cache[key] = load(tres_path) as SpriteFrames
-	if ResourceLoader.exists("res://assets/characters/sprites/huwag_casual_sheet.png"):
-		_sheet_casual = load("res://assets/characters/sprites/huwag_casual_sheet.png") as Texture2D
-	if ResourceLoader.exists("res://assets/characters/sprites/huwag_bfp_sheet.png"):
-		_sheet_bfp = load("res://assets/characters/sprites/huwag_bfp_sheet.png") as Texture2D
 
 	_setup_character_sprite_frames()
 
@@ -173,10 +180,23 @@ func _ready() -> void:
 	_style_prompt_label()
 	_update_interaction_offset()
 	_refresh_prompt()
+	_sync_forest_player_pos()
+
+
+func _sync_forest_player_pos() -> void:
+	if global_position != _last_forest_pos_sent:
+		_last_forest_pos_sent = global_position
+		ForestProp.update_shared_player_pos(global_position)
+
+
+func _process(_delta: float) -> void:
+	_sync_forest_player_pos()
 
 
 func _get_game_state() -> Node:
-	return get_node_or_null("/root/GameState") if is_inside_tree() else null
+	if (_cached_gs == null or not is_instance_valid(_cached_gs)) and is_inside_tree():
+		_cached_gs = get_node_or_null("/root/GameState")
+	return _cached_gs
 
 
 func _is_dialogue_active() -> bool:
@@ -332,12 +352,15 @@ func _add_rect_animation(sf: SpriteFrames, anim_name: String, tex: Texture2D, ro
 func _style_prompt_label() -> void:
 	if prompt_label == null:
 		return
-	prompt_label.add_theme_stylebox_override("normal", HuwagUiTheme.make_omori_box_style(Color(0.0, 0.0, 0.0, 1.0), Color.WHITE, 10, 5, 2))
+	prompt_label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	prompt_label.custom_minimum_size = Vector2.ZERO
+	prompt_label.add_theme_stylebox_override("normal", HuwagUiTheme.make_omori_box_style(Color(0.0, 0.0, 0.0, 1.0), Color.WHITE, 6, 3, 1))
 	var ui_font := HuwagUiTheme.get_ui_font()
 	if ui_font != null:
 		prompt_label.add_theme_font_override("font", ui_font)
-	prompt_label.add_theme_font_size_override("font_size", 13)
+	prompt_label.add_theme_font_size_override("font_size", 9)
 	prompt_label.add_theme_color_override("font_color", Color.WHITE)
+	prompt_label.add_theme_constant_override("outline_size", 0)
 
 
 func set_camera_limits(bounds: Rect2i) -> void:
@@ -393,7 +416,7 @@ func apply_hit(damage_or_from: Variant, from_or_damage: Variant = null) -> void:
 			trigger_death()
 			return
 
-	CombatSfx.play(self, "player_hurt", -5.0)
+	CombatSfx.play(self, "player_hurt", -6.8)
 	_spawn_combat_fx("hurt", global_position + Vector2(0, -14), "-%d" % damage, Color("#FF595E"))
 	_update_character_sprite_state()
 	queue_redraw()
@@ -486,7 +509,7 @@ func trigger_death() -> void:
 			if gs.has_signal("hp_changed"):
 				gs.emit_signal("hp_changed", 0, int(gs.get("player_max_hp")))
 		gs.set("is_player_defeated", true)
-	CombatSfx.play(self, "player_hurt", -3.0)
+	CombatSfx.play(self, "player_hurt", -5.8, 0.80, 0.88)
 	_update_character_sprite_state()
 	player_died.emit()
 	queue_redraw()
@@ -562,7 +585,7 @@ func perform_jump() -> bool:
 		return false
 	is_jumping = true
 	_jump_timer = JUMP_DURATION
-	CombatSfx.play(self, "swing_miss", -12.0)
+	CombatSfx.play(self, "swing_miss", -11.5)
 	_update_character_sprite_state()
 	return true
 
@@ -621,9 +644,6 @@ func perform_melee_attack() -> bool:
 
 	_play_attack_or_combo_animation()
 
-	var swing_sfx := "axe_swing_1" if combo_stage == 1 else ("axe_swing_2" if combo_stage == 2 else "axe_swing_3")
-	var swing_db := -2.0 if combo_stage == 1 else (-1.0 if combo_stage == 2 else 0.0)
-	CombatSfx.play(self, swing_sfx, swing_db)
 	var use_crimson := combo_stage >= 3 and not _is_act3_unfiltered()
 	var slash_name := "axe_slash_crimson" if use_crimson else "axe_slash_amber"
 	var slash_scale := Vector2(1.0, -1.0 if combo_stage == 2 else 1.0)
@@ -636,6 +656,10 @@ func perform_melee_attack() -> bool:
 	melee_attack_performed.emit(global_position, _swing_dir, _active_attack_radius, _active_attack_arc, _active_attack_damage)
 	combo_attack_performed.emit(combo_stage, global_position, _swing_dir, _active_attack_damage)
 	_evaluate_active_melee_hitbox()
+	var swing_sfx := "axe_swing_1" if combo_stage == 1 else ("axe_swing_2" if combo_stage == 2 else "axe_swing_3")
+	var base_swing_db := -8.5 if combo_stage == 1 else (-8.2 if combo_stage == 2 else -7.5)
+	var swing_db := base_swing_db - (4.5 if _swing_landed_hit else 0.0)
+	CombatSfx.play(self, swing_sfx, swing_db)
 	queue_redraw()
 	return true
 
@@ -672,7 +696,7 @@ func perform_water_skill() -> bool:
 	var dir := facing_dir.normalized()
 	if dir.length_squared() < 0.01:
 		dir = Vector2.DOWN
-	CombatSfx.play(self, "water_cast", -5.5)
+	CombatSfx.play(self, "water_cast", -7.5)
 	VfxLibrary.spawn_burst(self, "water_jet", global_position + dir * 8.0 + Vector2(0, -4), {
 		"rotation": dir.angle(),
 		"duration": 0.28,
@@ -732,7 +756,7 @@ func _evaluate_active_melee_hitbox() -> void:
 	if not newly_hit.is_empty():
 		if not _swing_landed_hit:
 			var hit_sfx := "melee_hit_heavy" if combo_stage >= 3 else "melee_hit"
-			CombatSfx.play(self, hit_sfx, -1.0 if combo_stage < 3 else 0.5)
+			CombatSfx.play(self, hit_sfx, -6.8 if combo_stage < 3 else -6.3)
 		_swing_landed_hit = true
 		for h in newly_hit:
 			var hpos: Vector2 = h.get("pos", global_position + _swing_dir * 28.0)
@@ -776,6 +800,8 @@ func _apply_water_to_scene_targets(dir: Vector2) -> void:
 	if not any_water_hit:
 		if VfxLibrary.spawn_burst(self, "water_splash", global_position + dir * 56.0, {
 			"scale": Vector2(0.60, 0.60),
+			"speed_scale": 2.4,
+			"duration": 0.55,
 			"modulate": _get_vfx_tint(Color.WHITE),
 			"z_index": 6,
 		}) == null:
@@ -785,6 +811,8 @@ func _apply_water_to_scene_targets(dir: Vector2) -> void:
 func _spawn_water_impact_vfx(hpos: Vector2, label_txt: String) -> void:
 	var has_splash := VfxLibrary.spawn_burst(self, "water_splash", hpos, {
 		"scale": Vector2(0.72, 0.72),
+		"speed_scale": 2.4,
+		"duration": 0.55,
 		"modulate": _get_vfx_tint(Color.WHITE),
 		"z_index": 7,
 	}) != null
@@ -833,7 +861,7 @@ func _physics_process(delta: float) -> void:
 		if _death_anim_timer > 0.0:
 			_death_anim_timer -= delta
 		_update_character_sprite_state()
-		queue_redraw()
+		_schedule_redraw_if_needed()
 		return
 
 	# Atualiza janela ativa da animação do ataque / combo corpo a corpo
@@ -891,10 +919,12 @@ func _physics_process(delta: float) -> void:
 		is_moving = false
 		is_running = false
 		is_crouching = false
-		if prompt_label:
+		if prompt_label and prompt_label.visible:
 			prompt_label.visible = false
+		_last_prompt_visible = false
+		_last_prompt_text = ""
 		_update_character_sprite_state()
-		queue_redraw()
+		_schedule_redraw_if_needed()
 		return
 
 	var direction := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
@@ -955,6 +985,7 @@ func _physics_process(delta: float) -> void:
 		var move_mult := 0.45 if _attack_anim_timer > 0.0 else (run_speed_multiplier if is_running else 1.0)
 		velocity = direction * (speed * move_mult) + _attack_lunge_vel + _knockback_vel
 	move_and_slide()
+	_sync_forest_player_pos()
 
 	_refresh_prompt()
 	var interact_down := Input.is_action_pressed("interact") or Input.is_key_pressed(KEY_E)
@@ -1005,7 +1036,22 @@ func _physics_process(delta: float) -> void:
 	_was_jump_key_down = jump_down
 
 	_update_character_sprite_state()
-	queue_redraw()
+	_schedule_redraw_if_needed()
+
+
+func _schedule_redraw_if_needed() -> void:
+	var shadow_scale := clampf(1.0 - (_jump_height / 28.0), 0.55, 1.0)
+	var has_dynamic_draw := (
+		not _combat_fx.is_empty()
+		or (_attack_anim_timer > 0.0 and VfxLibrary.get_frames("axe_slash_amber") == null)
+		or (_water_anim_timer > 0.0 and VfxLibrary.get_frames("water_jet") == null)
+	)
+	var shadow_changed := (is_dead != _last_drawn_dead) or (not is_dead and not is_equal_approx(shadow_scale, _last_shadow_scale))
+	if has_dynamic_draw or _had_dynamic_draw or shadow_changed:
+		_last_drawn_dead = is_dead
+		_last_shadow_scale = shadow_scale
+		_had_dynamic_draw = has_dynamic_draw
+		queue_redraw()
 
 
 func _is_mouse_aiming_active() -> bool:
@@ -1048,42 +1094,53 @@ func _update_character_sprite_state() -> void:
 	var active_dir := _swing_dir if _attack_anim_timer > 0.0 else (_dodge_dir if is_dodging else facing_dir)
 	var dir_str := _get_dir_suffix(active_dir)
 
-	character_sprite.flip_h = false
+	if character_sprite.flip_h:
+		character_sprite.flip_h = false
+	var target_pos: Vector2
+	var target_offset: Vector2
+	var target_scale: Vector2
 	if _using_v2_sprites:
-		character_sprite.position = Vector2(0.0, SPRITE_V2_POS_Y - _jump_height + (1.0 if is_crouching else 0.0))
-		character_sprite.offset = SPRITE_V2_OFFSET
-		character_sprite.scale = SPRITE_V2_SCALE
+		target_pos = Vector2(0.0, SPRITE_V2_POS_Y - _jump_height + (1.0 if is_crouching else 0.0))
+		target_offset = SPRITE_V2_OFFSET
+		target_scale = SPRITE_V2_SCALE
 	else:
-		character_sprite.position = Vector2(0.0, -_jump_height + (1.0 if is_crouching else 0.0))
-		character_sprite.offset = Vector2(0.0, -7.0)
-		character_sprite.scale = Vector2.ONE
+		target_pos = Vector2(0.0, -_jump_height + (1.0 if is_crouching else 0.0))
+		target_offset = Vector2(0.0, -7.0)
+		target_scale = Vector2.ONE
+	if character_sprite.position != target_pos:
+		character_sprite.position = target_pos
+	if character_sprite.offset != target_offset:
+		character_sprite.offset = target_offset
+	if character_sprite.scale != target_scale:
+		character_sprite.scale = target_scale
 
 	var gs_act := _get_game_state()
 	var act3 := gs_act != null and bool(gs_act.call("is_unfiltered_act3"))
 	var hurt_flash: bool = _hurt_timer > 0.0 and int(_hurt_timer * 20.0) % 2 == 0
+	var target_mod := Color.WHITE
 	if hurt_flash:
-		character_sprite.modulate = Color(1.0, 0.45, 0.45, 1.0)
+		target_mod = Color(1.0, 0.45, 0.45, 1.0)
 	elif is_dodging:
-		character_sprite.modulate = Color(0.82, 0.94, 1.0, 0.92)
+		target_mod = Color(0.82, 0.94, 1.0, 0.92)
 	elif act3:
-		character_sprite.modulate = Color(0.76, 0.77, 0.80, 1.0)
-	else:
-		character_sprite.modulate = Color.WHITE
+		target_mod = Color(0.76, 0.77, 0.80, 1.0)
+	if character_sprite.modulate != target_mod:
+		character_sprite.modulate = target_mod
 
 	# Máquina de estados de animação com prioridades claras:
 	# death -> hurt -> dodge -> attack/combo2/combo3 -> jump -> run/walk -> idle
 	var base_anim := "idle"
-	character_sprite.speed_scale = 1.45 if (is_running and is_moving) else 1.0
+	var target_speed := 1.45 if (is_running and is_moving) else 1.0
 
 	if is_dead:
 		base_anim = "death"
-		character_sprite.speed_scale = 1.0
+		target_speed = 1.0
 	elif _hurt_anim_timer > 0.0:
 		base_anim = "hurt"
-		character_sprite.speed_scale = 1.0
+		target_speed = 1.0
 	elif is_dodging:
 		base_anim = "dodge"
-		character_sprite.speed_scale = 1.0
+		target_speed = 1.0
 	elif _attack_anim_timer > 0.0:
 		if combo_stage == 2 and character_sprite.sprite_frames.has_animation("combo2_%s" % dir_str):
 			base_anim = "combo2"
@@ -1091,10 +1148,10 @@ func _update_character_sprite_state() -> void:
 			base_anim = "combo3"
 		else:
 			base_anim = "attack"
-		character_sprite.speed_scale = 1.0
+		target_speed = 1.0
 	elif is_jumping and character_sprite.sprite_frames.has_animation("jump_%s" % dir_str):
 		base_anim = "jump"
-		character_sprite.speed_scale = 1.0
+		target_speed = 1.0
 	elif is_moving and not is_crouching:
 		if is_running and character_sprite.sprite_frames.has_animation("run_%s" % dir_str):
 			base_anim = "run"
@@ -1102,6 +1159,8 @@ func _update_character_sprite_state() -> void:
 			base_anim = "walk"
 	else:
 		base_anim = "idle"
+	if not is_equal_approx(character_sprite.speed_scale, target_speed):
+		character_sprite.speed_scale = target_speed
 
 	var full_anim := "%s_%s" % [base_anim, dir_str]
 	if character_sprite.sprite_frames.has_animation(full_anim):
@@ -1155,15 +1214,26 @@ func _refresh_prompt() -> void:
 		return
 	var dlg_active := _is_dialogue_active()
 	if best != null and not dlg_active:
-		prompt_label.text = best.get_prompt_text()
-		prompt_label.reset_size()
-		var prompt_y := -46.0 if _using_v2_sprites else -36.0
-		prompt_label.position = Vector2(-prompt_label.size.x * 0.5, prompt_y)
-		prompt_label.visible = true
-		nearby_interactable_changed.emit(prompt_label.text)
+		var new_text := best.get_prompt_text()
+		if not _prompt_initialized or not _last_prompt_visible or new_text != _last_prompt_text:
+			prompt_label.custom_minimum_size = Vector2.ZERO
+			prompt_label.text = new_text
+			prompt_label.size = Vector2.ZERO
+			prompt_label.reset_size()
+			var prompt_y := -45.0 if _using_v2_sprites else -36.0
+			prompt_label.position = Vector2(roundf(-prompt_label.size.x * 0.5), prompt_y)
+			prompt_label.visible = true
+			_prompt_initialized = true
+			_last_prompt_visible = true
+			_last_prompt_text = new_text
+			nearby_interactable_changed.emit(new_text)
 	else:
-		prompt_label.visible = false
-		nearby_interactable_changed.emit("")
+		if not _prompt_initialized or _last_prompt_visible or prompt_label.visible:
+			prompt_label.visible = false
+			_prompt_initialized = true
+			_last_prompt_visible = false
+			_last_prompt_text = ""
+			nearby_interactable_changed.emit("")
 
 
 func get_direction_row(dir_vec: Vector2 = facing_dir) -> int:
@@ -1311,8 +1381,14 @@ func _draw_combat_feedback_fx() -> void:
 
 
 func draw_Rect_ellipse(center: Vector2, radii: Vector2, col: Color) -> void:
-	var pts := PackedVector2Array()
+	if _unit_ellipse_pts.is_empty():
+		_unit_ellipse_pts.resize(14)
+		for i in range(14):
+			var angle: float = TAU * float(i) / 14.0
+			_unit_ellipse_pts[i] = Vector2(cos(angle), sin(angle))
+	if _shadow_pts.size() != 14:
+		_shadow_pts.resize(14)
 	for i in range(14):
-		var angle: float = TAU * float(i) / 14.0
-		pts.append(center + Vector2(cos(angle) * radii.x, sin(angle) * radii.y))
-	draw_colored_polygon(pts, col)
+		var u := _unit_ellipse_pts[i]
+		_shadow_pts[i] = Vector2(center.x + u.x * radii.x, center.y + u.y * radii.y)
+	draw_colored_polygon(_shadow_pts, col)

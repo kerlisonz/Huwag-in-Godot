@@ -18,6 +18,7 @@ enum State { IDLE, WANDER, PATROL, AMBUSH_WAIT, CHASE, TELEGRAPH, ATTACK, HURT, 
 var current_state: State = State.IDLE
 
 const HUMANOID_FRAMES: SpriteFrames = preload("res://assets/sprites/enemies/santelmo/santelmo_humanoid_spriteframes.tres")
+const _STEER_ANGLES: Array[float] = [0.55, -0.55, 1.05, -1.05, 1.48, -1.48]
 
 var player: Node2D = null
 var spawn_origin: Vector2 = Vector2.ZERO
@@ -33,6 +34,10 @@ var _ranged_cooldown: float = 0.0
 var _facing: String = "down"
 var _flame_vfx: AnimatedSprite2D = null
 var _killed_by_water: bool = false
+var _cached_gs: Node = null
+var _was_drawing_telegraph: bool = false
+var _far_tick_count: int = 0
+var _far_accum: float = 0.0
 
 @onready var sprite: AnimatedSprite2D = get_node_or_null("AnimatedSprite2D") as AnimatedSprite2D
 @onready var collision_shape: CollisionShape2D = $CollisionShape2D
@@ -72,6 +77,9 @@ func _ready() -> void:
 	else:
 		_pick_new_wander_target()
 
+	if is_inside_tree():
+		_cached_gs = get_node_or_null("/root/GameState")
+
 	if hurtbox and not hurtbox.area_entered.is_connected(_on_hurtbox_area_entered):
 		hurtbox.area_entered.connect(_on_hurtbox_area_entered)
 	if hitbox and not hitbox.body_entered.is_connected(_on_hitbox_body_entered):
@@ -79,43 +87,72 @@ func _ready() -> void:
 
 
 func _is_dialogue_locked() -> bool:
-	if has_node("/root/GameState"):
-		var gs := get_node("/root/GameState")
-		if bool(gs.get("dialogue_active")) or bool(gs.get("sleep_transition_active")):
+	if (_cached_gs == null or not is_instance_valid(_cached_gs)) and is_inside_tree():
+		_cached_gs = get_node_or_null("/root/GameState")
+	if _cached_gs != null:
+		if bool(_cached_gs.get("dialogue_active")) or bool(_cached_gs.get("sleep_transition_active")):
 			return true
 	return false
 
 
+func _sync_telegraph_redraw() -> void:
+	var drawing_tel := (current_state == State.TELEGRAPH and _telegraph_timer > 0.0)
+	if drawing_tel or _was_drawing_telegraph:
+		_was_drawing_telegraph = drawing_tel
+		queue_redraw()
+
+
 func _physics_process(delta: float) -> void:
 	if current_state == State.DEAD:
+		if _was_drawing_telegraph:
+			_was_drawing_telegraph = false
+			queue_redraw()
 		return
 
 	if _is_dialogue_locked():
 		velocity = Vector2.ZERO
-		queue_redraw()
+		_sync_telegraph_redraw()
 		return
 
 	if knockback_velocity.length() > 5.0:
 		velocity = knockback_velocity
 		knockback_velocity = knockback_velocity.move_toward(Vector2.ZERO, 360.0 * delta)
 		move_and_slide()
-		queue_redraw()
+		_sync_telegraph_redraw()
 		return
+
+	if (not player or not is_instance_valid(player)) and is_inside_tree():
+		var tree := get_tree()
+		if tree != null:
+			player = tree.get_first_node_in_group("player") as Node2D
+
+	if player != null and is_instance_valid(player):
+		var dist_sq := global_position.distance_squared_to(player.global_position)
+		if fire_particles != null:
+			var emit_near := (dist_sq <= 420.0 * 420.0)
+			if fire_particles.emitting != emit_near:
+				fire_particles.emitting = emit_near
+		if dist_sq > 480.0 * 480.0 and current_state in [State.IDLE, State.WANDER, State.PATROL, State.AMBUSH_WAIT]:
+			_far_accum += delta
+			_far_tick_count = (_far_tick_count + 1) & 3
+			if _far_tick_count != 0:
+				return
+			delta = _far_accum
+			_far_accum = 0.0
+		elif _far_accum > 0.0:
+			delta += _far_accum
+			_far_accum = 0.0
+			_far_tick_count = 0
 
 	if attack_cooldown > 0.0:
 		attack_cooldown -= delta
 	if _ranged_cooldown > 0.0:
 		_ranged_cooldown -= delta
 
-	if not player or not is_instance_valid(player):
-		var players := get_tree().get_nodes_in_group("player")
-		if players.size() > 0:
-			player = players[0] as Node2D
-
 	_state_machine_logic(delta)
 	move_and_slide()
 	_animate_sprite(delta)
-	queue_redraw()
+	_sync_telegraph_redraw()
 
 
 func _compute_steered_velocity(desired_dir: Vector2, speed_val: float, delta: float) -> Vector2:
@@ -126,9 +163,8 @@ func _compute_steered_velocity(desired_dir: Vector2, speed_val: float, delta: fl
 	if not test_move(global_transform, base_dir * step_dist):
 		return base_dir * speed_val
 
-	var candidate_angles := [0.55, -0.55, 1.05, -1.05, 1.48, -1.48]
-	for ang in candidate_angles:
-		var cand := base_dir.rotated(float(ang))
+	for ang in _STEER_ANGLES:
+		var cand := base_dir.rotated(ang)
 		if not test_move(global_transform, cand * step_dist):
 			return cand * speed_val
 	return -base_dir * (speed_val * 0.5)
@@ -147,7 +183,7 @@ func _state_machine_logic(delta: float) -> void:
 				if _flame_vfx:
 					_flame_vfx.modulate.a = 0.78
 				if has_node("/root/AudioManager"):
-					get_node("/root/AudioManager").play_sfx("santelmo_cry", -9.0)
+					get_node("/root/AudioManager").play_sfx("santelmo_cry", -7.0)
 				current_state = State.CHASE
 
 		State.PATROL:
@@ -275,7 +311,7 @@ func _perform_ranged_orb_attack() -> void:
 	_update_facing(_telegraph_dir)
 	_play_anim("attack2")
 	if has_node("/root/AudioManager"):
-		get_node("/root/AudioManager").play_sfx("santelmo_cry", -10.5, 1.22)
+		get_node("/root/AudioManager").play_sfx("santelmo_cry", -8.0, 1.22)
 	if is_inside_tree() and get_parent() != null:
 		var orb := _SantelmoFireOrb.new()
 		orb.shooter = self
@@ -340,6 +376,9 @@ func receive_water_hit(damage: int, from_pos: Vector2) -> void:
 
 func _die() -> void:
 	current_state = State.DEAD
+	if _was_drawing_telegraph:
+		_was_drawing_telegraph = false
+		queue_redraw()
 	velocity = Vector2.ZERO
 	knockback_velocity = Vector2.ZERO
 	if health_bar:
@@ -355,7 +394,7 @@ func _die() -> void:
 		hitbox.set_deferred("monitorable", false)
 
 	if has_node("/root/AudioManager"):
-		get_node("/root/AudioManager").play_sfx("santelmo_defeat", -7.5)
+		get_node("/root/AudioManager").play_sfx("santelmo_defeat", -6.5)
 
 	var death_fx := "water_splash" if _killed_by_water else "blunt_hit"
 	VfxLibrary.spawn_burst(self, death_fx, global_position + Vector2(0.0, 4.0), {
@@ -482,12 +521,16 @@ class _SantelmoFireOrb extends Area2D:
 				body.call("take_damage", damage, global_position)
 			VfxLibrary.spawn_burst(get_parent(), "santelmo_flame", global_position, {
 				"scale": Vector2(0.42, 0.42),
+				"speed_scale": 1.6,
+				"duration": 0.34,
 				"z_index": 7,
 			})
 			queue_free()
 		elif body is StaticBody2D or body is TileMapLayer:
 			VfxLibrary.spawn_burst(get_parent(), "santelmo_flame", global_position, {
 				"scale": Vector2(0.32, 0.32),
+				"speed_scale": 1.6,
+				"duration": 0.34,
 				"z_index": 7,
 			})
 			queue_free()

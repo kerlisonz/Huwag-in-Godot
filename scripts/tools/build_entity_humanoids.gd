@@ -9,13 +9,21 @@ extends SceneTree
 
 const CELL := 48
 const DIRS := ["down", "up", "left", "right"]
-const SCRATCH_DIR := "C:/Users/SnyX/.gemini/antigravity/brain/57f4ed94-3583-41fc-bbbe-9e9a2d546794/scratch"
 
 func _init() -> void:
-	DirAccess.make_dir_recursive_absolute(SCRATCH_DIR)
-	_build_santelmo_humanoid()
-	_build_lagoon_guardian_humanoid()
+	var scratch_dir := _get_scratch_dir()
+	if not scratch_dir.is_empty():
+		DirAccess.make_dir_recursive_absolute(scratch_dir)
+	var target := OS.get_environment("HUWAG_BUILD_TARGET").strip_edges().to_lower()
+	if target.is_empty() or target == "santelmo":
+		_build_santelmo_humanoid()
+	if target.is_empty() or target in ["lagoon_guardian", "guardian"]:
+		_build_lagoon_guardian_humanoid()
 	quit(0)
+
+
+func _get_scratch_dir() -> String:
+	return OS.get_environment("HUWAG_SCRATCH_DIR").strip_edges()
 
 
 func _new_cell() -> Image:
@@ -159,19 +167,21 @@ func _save_sheet_and_frames(
 					preview.blend_rect(sheet, Rect2i(mini(2, cols - 1) * CELL, r * CELL, CELL, CELL), Vector2i(4 * CELL, r * CELL))
 
 	ResourceSaver.save(sf, sf_path)
-	var up := Image.create(preview.get_width() * 4, preview.get_height() * 4, false, Image.FORMAT_RGBA8)
-	for py in range(preview.get_height()):
-		for px in range(preview.get_width()):
-			var col := preview.get_pixel(px, py)
-			for dy in range(4):
-				for dx in range(4):
-					up.set_pixel(px * 4 + dx, py * 4 + dy, col)
-	up.save_png("%s/%s" % [SCRATCH_DIR, preview_name])
-	print("  [EntityHumanoid] Salvo %s + %s" % [sf_path, preview_name])
+	var scratch_dir := _get_scratch_dir()
+	if not scratch_dir.is_empty():
+		var up := Image.create(preview.get_width() * 4, preview.get_height() * 4, false, Image.FORMAT_RGBA8)
+		for py in range(preview.get_height()):
+			for px in range(preview.get_width()):
+				var col := preview.get_pixel(px, py)
+				for dy in range(4):
+					for dx in range(4):
+						up.set_pixel(px * 4 + dx, py * 4 + dy, col)
+		up.save_png("%s/%s" % [scratch_dir, preview_name])
+	print("  [EntityHumanoid] Salvo %s%s" % [sf_path, (" + " + preview_name) if not scratch_dir.is_empty() else ""])
 
 
 # ==============================================================================
-# 1. SANT'ELMON HUMANOIDE (Espectro de vestes chamuscadas com chamas azul/âmbar)
+# 1. SANT'ELMON HUMANOIDE (Mesma família visual da Guardiã c/ fogo e cinzas)
 # ==============================================================================
 func _draw_santelmo_pose(
 	dir_name: String,
@@ -188,66 +198,82 @@ func _draw_santelmo_pose(
 	var cx := 24 + lunge.x
 	var cy_off := bob_y + lunge.y + collapse_y
 
-	var outline := Color("#120A10")
-	var coat_dk := Color("#1E1820")
-	var coat_md := Color("#32252B")
-	var coat_hi := Color("#4B363C")
-	var ember_glow := Color("#E8590C")
-	var flame_out := Color("#FF7A18")
-	var flame_mid := Color("#FFBF36")
-	var flame_blue := Color("#47D4FF")
+	var outline := Color("#1A080C")
+	var body_dk := Color("#8A2818")
+	var body_md := Color("#DA5422")
+	var body_hi := Color("#FF9B42")
+	var ash_dk := Color("#221218")
+	var ash_md := Color("#3D1C22")
+	var ash_hi := Color("#6E2C26")
+	var flame_out := Color("#FF6B1A")
+	var flame_mid := Color("#FFC83D")
 	var flame_core := Color("#FFFBE6")
+	var flame_blue := Color("#52E0FF")
+	var pupil_col := Color("#591006")
 
 	if flash:
-		coat_dk = Color("#6A5860")
-		coat_md = Color("#B0969E")
-		coat_hi = Color("#E8DDE2")
+		body_dk = Color("#C06C54")
+		body_md = Color("#F5B488")
+		body_hi = Color("#FFF4E6")
+		ash_dk = Color("#5A3A40")
+		ash_md = Color("#8E5A5E")
+		ash_hi = Color("#C98A7E")
 
-	# Pernas e barra da túnica chamuscada (deslocamento orgânico por passo)
-	if collapse_y < 8:
-		var l_leg_y := 34 + cy_off - maxi(0, -step_x)
-		var r_leg_y := 34 + cy_off - maxi(0, step_x)
+	# Manto inferior de fuligem chamuscada com barra esfarrapada em brasa + pernas ágeis
+	if collapse_y < 10:
+		_ellipse(im, float(cx), float(32 + cy_off), 7.2, 4.2, ash_dk)
+		_ellipse(im, float(cx), float(30 + cy_off), 6.0, 3.6, ash_md)
+		for wx in range(-6, 7, 2):
+			var jag := (absi(wx) + flame_phase) % 2
+			_rect(im, cx + wx, 34 + cy_off, 2, 2 + jag, ash_dk)
+			_px(im, cx + wx, 35 + cy_off + jag, flame_out if (absi(wx) % 4 == 0) else flame_mid)
 		if dir_name in ["down", "up"]:
-			_rect(im, cx - 5, 31 + cy_off, 4, mini(7, 39 - (31 + cy_off)), coat_dk)
-			_rect(im, cx + 1, 31 + cy_off, 4, mini(7, 39 - (31 + cy_off)), coat_dk)
-			_px(im, cx - 4, l_leg_y + 3, ember_glow)
-			_px(im, cx + 2, r_leg_y + 3, ember_glow)
+			var l_step := (step_x % 2)
+			var r_step := (-step_x % 2)
+			_rect(im, cx - 5, 34 + cy_off, 3, mini(6, 40 - (34 + cy_off)), body_dk)
+			_rect(im, cx + 2, 34 + cy_off, 3, mini(6, 40 - (34 + cy_off)), body_dk)
+			_px(im, cx - 4 + l_step, 38 + cy_off, body_hi)
+			_px(im, cx + 2 + r_step, 38 + cy_off, body_hi)
+			_px(im, cx - 5 + l_step, 39 + cy_off, flame_out)
+			_px(im, cx + 2 + r_step, 39 + cy_off, flame_out)
 		else:
-			_rect(im, cx - 3 + step_x, 31 + cy_off, 4, 7, coat_dk)
-			_rect(im, cx - 1 - step_x, 32 + cy_off, 4, 6, coat_md)
+			_rect(im, cx - 3 + step_x, 34 + cy_off, 4, 6, body_dk)
+			_rect(im, cx - 1 - step_x, 34 + cy_off, 3, 6, body_md)
+			_px(im, cx - 2 + step_x, 39 + cy_off, flame_out)
+			_px(im, cx - step_x, 39 + cy_off, body_hi)
 
-	# Tronco e casaco chamuscado esfarrapado
-	var torso_w := 14 if dir_name in ["down", "up"] else 10
-	var torso_h := maxi(4, 15 - int(collapse_y * 0.6))
-	_ellipse(im, float(cx), float(24 + cy_off), float(torso_w) * 0.52, float(torso_h) * 0.55, coat_dk)
-	_ellipse(im, float(cx), float(23 + cy_off), float(torso_w) * 0.42, float(torso_h) * 0.44, coat_md)
+	# Tronco esguio em brasa viva + xale de fuligem nos ombros
+	var tw := 12 if dir_name in ["down", "up"] else 9
+	var th := maxi(4, 15 - int(collapse_y * 0.6))
+	_ellipse(im, float(cx), float(24 + cy_off), float(tw) * 0.50, float(th) * 0.56, body_dk)
+	_ellipse(im, float(cx), float(23 + cy_off), float(tw) * 0.38, float(th) * 0.44, body_md)
+	_rect(im, cx - int(tw * 0.42), 19 + cy_off, int(tw * 0.84), 3, ash_md)
+	_px(im, cx - int(tw * 0.42), 21 + cy_off, ash_hi)
+	_px(im, cx + int(tw * 0.42) - 1, 21 + cy_off, ash_hi)
 	if dir_name == "down":
-		# Peito em brasa sob a vestimenta aberta
-		_rect(im, cx - 2, 19 + cy_off, 4, 7, flame_out)
-		_rect(im, cx - 1, 20 + cy_off, 2, 4, flame_blue)
-		_px(im, cx, 21 + cy_off, flame_core)
-	elif dir_name in ["left", "right"]:
+		# Fenda incandescente no peito com núcleo vivo de chama
+		_rect(im, cx - 2, 22 + cy_off, 4, 6, body_hi)
+		_rect(im, cx - 1, 23 + cy_off, 2, 4, flame_mid)
+		_px(im, cx, 24 + cy_off, flame_blue)
+		_px(im, cx, 25 + cy_off, flame_core)
+	elif dir_name == "up":
+		# Crista dorsal de brasas descendo pelas costas
+		for dy in range(18, 29):
+			_px(im, cx, dy + cy_off, flame_mid if dy % 2 == 0 else flame_out)
+	else:
 		var sd := -1 if dir_name == "left" else 1
-		_rect(im, cx + sd * 2, 20 + cy_off, 2, 6, ember_glow)
+		_rect(im, cx + sd * 2, 22 + cy_off, 1, 5, body_hi)
+		_px(im, cx + sd * 2, 24 + cy_off, flame_mid)
 
-	# Pontas esfarrapadas da barra com brasas e cauda do casaco
-	for tx in [-6, -3, 0, 3, 6]:
-		var tail_len := 2 + ((absi(tx) + flame_phase) % 2)
-		_rect(im, cx + tx, 30 + cy_off, 2, tail_len, coat_dk)
-		_px(im, cx + tx, 31 + cy_off + (tx + flame_phase) % 2, coat_hi)
-		if (tx + flame_phase) % 2 == 0:
-			_px(im, cx + tx, 31 + tail_len + cy_off, ember_glow)
-
-	# Ombros conectados e braços/mãos flamejantes
-	var sh_x := 6 if dir_name in ["down", "up"] else 3
-	var l_arm := Vector2i(cx - sh_x, 20 + cy_off)
-	var r_arm := Vector2i(cx + sh_x, 20 + cy_off)
+	# Braços esguios conectados aos ombros terminando em garras/mãos flamejantes
+	var l_arm := Vector2i(cx - (6 if dir_name in ["down", "up"] else 3), 20 + cy_off)
+	var r_arm := Vector2i(cx + (6 if dir_name in ["down", "up"] else 3), 20 + cy_off)
 	if arm_mode == "cast":
-		l_arm += Vector2i(-2 if dir_name == "down" else (-3 if dir_name == "left" else 1), -3)
-		r_arm += Vector2i(2 if dir_name == "down" else (-1 if dir_name == "left" else 3), -3)
+		l_arm += Vector2i(-1 if dir_name in ["down", "up"] else (-3 if dir_name == "left" else 1), -3)
+		r_arm += Vector2i(1 if dir_name in ["down", "up"] else (-1 if dir_name == "left" else 3), -3)
 	elif arm_mode == "swing":
-		l_arm += Vector2i(1, 2)
-		r_arm += Vector2i(2 if dir_name != "left" else -2, 1)
+		l_arm += Vector2i(0, 2)
+		r_arm += Vector2i(3 if dir_name != "left" else -3, 1)
 	elif arm_mode == "windup":
 		l_arm += Vector2i(-1, -2)
 		r_arm += Vector2i(1, -3)
@@ -257,52 +283,106 @@ func _draw_santelmo_pose(
 	for pair in [[l_sh, l_arm], [r_sh, r_arm]]:
 		var sh: Vector2i = pair[0]
 		var ap: Vector2i = pair[1]
-		for t in range(5):
-			var px_s := int(roundf(lerpf(float(sh.x), float(ap.x), float(t) / 4.0)))
-			var py_s := int(roundf(lerpf(float(sh.y), float(ap.y + 1), float(t) / 4.0)))
-			_ellipse(im, float(px_s), float(py_s), 2.1, 2.0, coat_md)
-		_ellipse(im, float(ap.x), float(ap.y + 3), 2.1, 3.3, coat_md)
-		_ellipse(im, float(ap.x), float(ap.y + 5), 1.8, 1.8, flame_out)
-		_px(im, ap.x, ap.y + 5, flame_mid)
-		_px(im, ap.x, ap.y + 6, flame_blue)
+		for t in range(4):
+			var px_s := int(roundf(lerpf(float(sh.x), float(ap.x), float(t) / 3.0)))
+			var py_s := int(roundf(lerpf(float(sh.y), float(ap.y + 1), float(t) / 3.0)))
+			_ellipse(im, float(px_s), float(py_s), 1.6, 1.6, body_md)
+		_ellipse(im, float(ap.x), float(ap.y + 4), 1.8, 3.6, body_md)
+		_rect(im, ap.x - 1, ap.y + 5, 2, 2, flame_out)
+		_px(im, ap.x, ap.y + 6, flame_mid)
+		_px(im, ap.x, ap.y + 8, flame_core)
 
-	# Cabeça humanoide espectral + coroa de chamas azul-âmbar
-	var hy := 13 + cy_off + int(collapse_y * 0.25)
-	_ellipse(im, float(cx), float(hy), 5.6, 5.2, coat_dk)
-	# Chamas subindo da cabeça com núcleo azul elétrico e línguas âmbar
-	for f_idx in range(-4, 5):
-		var h_flame: int = 4 + (absi(f_idx * 3 + flame_phase) % 4) - int(absi(f_idx) / 2)
-		for fy in range(1, h_flame + 1):
-			var py := hy - 3 - fy
-			var fx := cx + f_idx + ((flame_phase + fy) % 2 - 0 if f_idx % 2 == 0 else 0)
-			var fcol := flame_blue if (abs(f_idx) <= 1 and fy <= 3) else (flame_mid if fy <= 4 else flame_out)
+	# Cabeça humanoide, juba de fuligem/brasas, plumas de fogo nas têmporas e coroa flamejante
+	var hy := 12 + cy_off + int(collapse_y * 0.25)
+	var flame_sway := 1 if (flame_phase % 2 == 0) else -1
+	if dir_name in ["down", "up"]:
+		_ellipse(im, float(cx + flame_sway), float(hy + 2), 6.8, 6.2, ash_dk)
+		_ellipse(im, float(cx), float(hy + 1), 5.8, 5.2, ash_md)
+		_px(im, cx - 6, hy + 5, ash_hi)
+		_px(im, cx + 6, hy + 5, ash_hi)
+		_px(im, cx - 5, hy + 6, flame_out)
+		_px(im, cx + 5, hy + 6, flame_out)
+		if dir_name == "up":
+			for hs: int in [-3, 0, 3]:
+				var hlen: int = 4 + ((flame_phase + hs) % 2)
+				_rect(im, cx + hs, hy + 4, 2, hlen, ash_hi)
+				_px(im, cx + hs, hy + 4 + hlen, flame_out)
+		else:
+			_ellipse(im, float(cx), float(hy), 4.6, 4.5, body_md)
+			_ellipse(im, float(cx), float(hy - 2), 3.2, 1.8, body_hi)
+	else:
+		# Perfil lateral: rosto em brasa à frente e juba de cinzas + pontas de fogo varridas para trás
+		var back_dir := 1 if dir_name == "left" else -1
+		_ellipse(im, float(cx + back_dir * 3), float(hy + 2), 5.4, 6.4, ash_dk)
+		_ellipse(im, float(cx + back_dir * 2), float(hy + 1), 4.6, 5.4, ash_md)
+		_rect(im, cx + back_dir * 4, hy + 3 + flame_sway, 3, 5, ash_hi)
+		_px(im, cx + back_dir * 6, hy + 3 + flame_sway, flame_out)
+		_px(im, cx + back_dir * 7, hy + 2 + flame_sway, flame_mid)
+		_px(im, cx + back_dir * 6, hy + 7, flame_out)
+		_ellipse(im, float(cx - back_dir), float(hy), 4.2, 4.4, body_md)
+		_ellipse(im, float(cx - back_dir), float(hy - 2), 2.8, 1.6, body_hi)
+
+	# Coroa de línguas de fogo vivas no topo da cabeça (sem corte na borda y>=2)
+	var wind_shift := (1 if dir_name == "left" else (-1 if dir_name == "right" else 0))
+	for f_idx: int in [-3, -2, -1, 0, 1, 2, 3]:
+		var base_h: int = 4 - absi(f_idx) + ((absi(f_idx * 3 + flame_phase)) % 2)
+		var h_crown: int = maxi(2, base_h)
+		for fy in range(1, h_crown + 1):
+			var py: int = maxi(2, hy - 3 - fy)
+			var drift: int = wind_shift * (fy >> 1) + (((flame_phase + fy) % 2) if (f_idx != 0 and fy >= 3 and ((f_idx + fy) % 2) == 0) else 0)
+			var fx: int = cx + f_idx + drift
+			var fcol := flame_core if fy >= h_crown else (flame_mid if fy >= 2 else flame_out)
 			_px(im, fx, py, fcol)
-	_px(im, cx, hy - 5, flame_core)
+	if flame_phase % 2 == 0:
+		_px(im, cx + wind_shift + ((flame_phase % 3) - 1), maxi(2, hy - 8), flame_mid)
+	_px(im, cx + wind_shift, maxi(2, hy - 4), flame_core)
 
-	# Rosto sombreado com olhos incandescentes azul/branco
+	# Plumas/chifres de brasa nas têmporas (eco visual das guelras laterais da Guardiã)
+	if dir_name in ["down", "up"]:
+		_px(im, cx - 5, hy - 1, body_hi)
+		_px(im, cx - 6, hy - 1, flame_out)
+		_px(im, cx - 7, hy - 2 + (flame_phase % 2), flame_mid)
+		_px(im, cx + 5, hy - 1, body_hi)
+		_px(im, cx + 6, hy - 1, flame_out)
+		_px(im, cx + 7, hy - 2 + ((flame_phase + 1) % 2), flame_mid)
+	else:
+		var fd := 1 if dir_name == "left" else -1
+		_px(im, cx + fd * 4, hy - 1, flame_mid)
+		_px(im, cx + fd * 5, hy - 2 + (flame_phase % 2), flame_out)
+
+	# Olhos incandescentes de alto contraste na mesma construção orbital da Guardiã
 	if dir_name == "down":
-		_rect(im, cx - 3, hy - 1, 2, 2, flame_blue)
-		_rect(im, cx + 1, hy - 1, 2, 2, flame_blue)
-		_px(im, cx - 2, hy, flame_core)
-		_px(im, cx + 2, hy, flame_core)
+		_rect(im, cx - 4, hy - 1, 3, 3, ash_dk)
+		_rect(im, cx + 1, hy - 1, 3, 3, ash_dk)
+		_rect(im, cx - 3, hy, 2, 2, flame_mid)
+		_rect(im, cx + 1, hy, 2, 2, flame_mid)
+		_px(im, cx - 3, hy, flame_core)
+		_px(im, cx + 1, hy, flame_core)
+		_px(im, cx - 2, hy + 1, pupil_col)
+		_px(im, cx + 2, hy + 1, pupil_col)
 	elif dir_name == "left":
-		_rect(im, cx - 4, hy - 1, 2, 2, flame_blue)
+		_rect(im, cx - 4, hy - 1, 3, 3, ash_dk)
+		_rect(im, cx - 4, hy, 2, 2, flame_mid)
 		_px(im, cx - 4, hy, flame_core)
+		_px(im, cx - 4, hy + 1, pupil_col)
 	elif dir_name == "right":
-		_rect(im, cx + 2, hy - 1, 2, 2, flame_blue)
-		_px(im, cx + 3, hy, flame_core)
+		_rect(im, cx + 1, hy - 1, 3, 3, ash_dk)
+		_rect(im, cx + 2, hy, 2, 2, flame_mid)
+		_px(im, cx + 2, hy, flame_core)
+		_px(im, cx + 3, hy + 1, pupil_col)
 
-	# Se for ataque1 (garra flamejante) ou ataque2 (orbe de fogo concentrado)
+	# Orbe de fogo concentrado em attack2
 	if arm_mode == "orb":
-		var orb_pos := Vector2i(cx, hy + 4)
+		var orb_pos := Vector2i(cx, 28 + cy_off)
 		match dir_name:
-			"down": orb_pos = Vector2i(cx, 31 + cy_off)
-			"up": orb_pos = Vector2i(cx, 12 + cy_off)
-			"left": orb_pos = Vector2i(cx - 10, 23 + cy_off)
-			"right": orb_pos = Vector2i(cx + 10, 23 + cy_off)
-		_ellipse(im, float(orb_pos.x), float(orb_pos.y), 4.5, 4.5, flame_out)
-		_ellipse(im, float(orb_pos.x), float(orb_pos.y), 3.0, 3.0, flame_blue)
-		_px(im, orb_pos.x, orb_pos.y, flame_core)
+			"down": orb_pos = Vector2i(cx, 30 + cy_off)
+			"up": orb_pos = Vector2i(cx, 9 + cy_off)
+			"left": orb_pos = Vector2i(cx - 11, 22 + cy_off)
+			"right": orb_pos = Vector2i(cx + 11, 22 + cy_off)
+		_ellipse(im, float(orb_pos.x), float(orb_pos.y), 5.0, 4.4, Color("#E8450C"))
+		_ellipse(im, float(orb_pos.x), float(orb_pos.y), 3.2, 2.8, flame_mid)
+		_px(im, orb_pos.x, orb_pos.y, flame_blue)
+		_px(im, orb_pos.x, orb_pos.y - 1, flame_core)
 
 	im = _outline(im, outline)
 	if fade < 0.99:
@@ -333,24 +413,26 @@ func _se_frame(d: String, f: int, aname: String) -> Image:
 				return _draw_santelmo_pose(d, 0, 0, -l * 2, "windup", f)
 			elif f == 1 or f == 2:
 				var im := _draw_santelmo_pose(d, 0, 1, l * 3, "swing", f)
-				_draw_slash_arc(im, d, f, Color("#FFF8DC"), Color("#FFA928"), Color("#47D4FF"), false)
+				_draw_slash_arc(im, d, f, Color("#FFFBE6"), Color("#FFC83D"), Color("#E8450C"), false)
 				return im
 			return _draw_santelmo_pose(d, 0, 0, l, "idle", f)
 		"attack2":
 			if f <= 1:
 				return _draw_santelmo_pose(d, -1, 0, Vector2i.ZERO, "windup", f)
 			elif f <= 3:
-				return _draw_santelmo_pose(d, 0, 0, l * 2, "orb", f)
+				var im := _draw_santelmo_pose(d, 0, 0, l * 2, "orb", f)
+				_draw_slash_arc(im, d, f, Color("#FFFBE6"), Color("#FF922B"), Color("#C92A2A"), true)
+				return im
 			return _draw_santelmo_pose(d, 0, 0, l, "cast", f)
 		"hurt":
 			var kb := Vector2i(2 if d == "left" else (-2 if d == "right" else 0), -2 if d == "down" else 2)
 			return _draw_santelmo_pose(d, 0, 0, kb if f < 2 else Vector2i.ZERO, "idle", f, 1.0, f == 0)
 		_:
-			var col_y: int = [0, 2, 5, 9, 13, 16][f]
-			var fd: float = [1.0, 0.95, 0.85, 0.70, 0.45, 0.18][f]
+			var col_y: int = [0, 2, 5, 8, 12, 16][f]
+			var fd: float = [1.0, 0.92, 0.80, 0.60, 0.35, 0.14][f]
 			var im_d := _draw_santelmo_pose(d, 0, 0, Vector2i.ZERO, "idle", f, fd, false, col_y)
-			for e in range(4):
-				_px(im_d, 18 + (e * 4 + f * 3) % 13, 28 - f * 3 - e * 2, Color(1.0, 0.65, 0.25, fd))
+			for e in range(5):
+				_px(im_d, 16 + (e * 4 + f * 3) % 16, 32 - f * 3 - (e % 3) * 3, Color(1.0, 0.72, 0.28, fd))
 			return im_d
 
 

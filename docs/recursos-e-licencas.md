@@ -372,6 +372,47 @@ Reconstrução estética, narrativa e estrutural dos 4 cenários principais segu
   - Preservados o tema próprio da Floresta diurna (`comfortable_mystery_2.mp3`), o tema noturno do Menu Inicial (`dark_fog.mp3`) e as exceções narrativas de Boss (`tempting_secrets.mp3`), Modo Corrompido / Dose Alta (`giant_wyrm.mp3`), Memória VHS e o silêncio sem música do Ato III (`act3_ambience`).
 - **Validação Executada no Godot 4.7.2:** Suítes `tests/test_day_afternoon_night_bgm.gd` e `tests/test_overhaul_9_pillars.gd` executadas e aprovadas.
 
+### 2.28 Redesign da Capa — Janela do Quarto de Huwag, Igreja de Agdangan, Ciclo Dia/Tarde/Noite e Menu Compacto (`TitleScreen`)
+- **Origem & Licença:** 100% assets autorais em pixel art 16-bit gerados e processados especificamente para o projeto `Huwag-in-Godot` (licença MIT interna do projeto, zero dependências externas e zero assets RTP do RPG Maker MZ). Todos os PNGs de fundo seguem grade lógica pura `320×180` escalada 2× via `Image.INTERPOLATE_NEAREST` para `640×360` (`compress/mode=0` lossless, `mipmaps/generate=false`), gerados por `scripts/tools/process_title_cover.gd`:
+  - `res://assets/ui/title_cover.png` e `res://assets/ui/title_cover_day.png` (**Manhã / Dia** — estado padrão sem save)
+  - `res://assets/ui/title_cover_afternoon.png` (**Tarde** — entardecer dourado)
+  - `res://assets/ui/title_cover_night.png` (**Noite** — céu estrelado com lua crescente e Cruz Luminosa acesa)
+- **Composição Narrativa (Sem Personagens):** Interior sombreado do quarto *Bahay Kubo* (parede *sawali* escura à esquerda para leitura limpa da UI *Omori*), grande janela aberta enquadrando **Agdangan, Quezon (Filipinas)** com a **Igreja Paroquial de San Isidro Labrador** e o marco **Luminous Cross of Grace Sanctuary** (torre em ostensório com cruz luminosa no ápice), além da escrivaninha em primeiro plano com **rádio BFP**, **frasco de comprimidos com pílulas**, **capacete amarelo-âmbar BFP** e **machado de bombeiro BFP**.
+- **Sincronização com o Relógio do Save & Efeitos Dinâmicos (`scenes/menu/TitleScreen.tscn`, `scripts/menu/title_screen.gd`, `shaders/title_cover_fx.gdshader`):**
+  - Detecta o horário salvo (`clock_minutes` / `GameState.get_day_period()`) e o estado narrativo do último registro: abre em **Dia** se não houver save, **Tarde** entre `12:00–17:59`, **Noite** a partir de `18:00`, com variação psicológica surreal no **Ato 2 (Dose Alta)** e dessaturação monocromática fria no **Ato 3 (Sem Filtro)**.
+  - **Clima e atmosfera em `WindowClip/ExteriorFX` e `AmbientFX` (grade `2×2` px):** nuvens em movimento atrás da torre, pássaros animados e folhas ao vento (Dia/Tarde), brisa nos coqueiros via shader, fumaça distante animada atrás da igreja, estrelas cintilantes + estrela cadente rara + luzes da vila + vaga-lumes + brilho/feixe da Cruz Luminosa (Noite), feixes diagonais suaves na escrivaninha com poeira dourada/motas/cinzas interativas e **objetos clicáveis** (rádio BFP com LED vivo e ondas de sinal, frasco de comprimidos com pulso psicológico, capacete/machado com brilho metálico e janela com rajada de vento).
+  - **Menu Compacto *Omori* (`MenuContainer` `174×151` px):** Caixa reduzida mantendo fundo `#000000`, borda branca sólida e 5 barras separadoras horizontais finas de `1 px` (`Sep1..Sep5` com respiro lateral) dividindo todas as 6 opções.
+- **Validação Executada no Godot 4.7.2:**
+  - `tests/test_interactive_title_cover.gd` (`--headless`): **46 PASSOU, 0 FALHOU** (grade pura `320×180` nas 4 texturas, remoção da Guardiã/Santelmos, menu compacto + 5 separadores, mapeamento Manhã/Tarde/Noite, interações de escrivaninha/janela, redução de clarões e variações Ato 2/3).
+  - `tests/test_window_settings.gd` (`--headless`): **12 PASSOU, 0 FALHOU**.
+  - Captura real em janela GPU (`1280×720`) verificada em `docs/screenshots/menu_inicial_capa.png` e previews de Tarde, Noite, Ato 2 Dose Alta e Ato 3 Sem Filtro.
+
+### 2.29 Áudio Pré-Assado (`assets/audio/generated/*.res`) e Otimizações Nativas Godot 4.7
+- **Ativos Gerados (`assets/audio/generated/*.res`):**
+  - **Quantidade:** 32 arquivos binários `AudioStreamWAV` comprimidos em disco (1.781,3 KB / 1.824.052 bytes no total: 7 ambiências em loop `amb_*.res`, 18 efeitos em `sfx_*.res` do `AudioManager` e 7 efeitos de combate `combat_*.res` do `CombatSfx`).
+  - **Fonte & Script Gerador:** 100% autoral, sintetizados deterministicamente via `scripts/tools/bake_procedural_audio.gd` a partir das rotinas matemáticas nativas de `scripts/autoload/audio_manager.gd` e `scripts/audio/combat_sfx.gd`. Zero arquivos ou dependências de terceiros (não utiliza RTP do RPG Maker MZ nem ferramentas externas).
+  - **Licença:** MIT interna / autoral do projeto Huwag.
+- **Otimizações Nativas de Desempenho Aplicadas em GDScript / GLSL:**
+  - **Áudio (`audio_manager.gd`, `combat_sfx.gd`):** Carregamento imediato via `ResourceLoader.load` dos `.res` pré-assados (com fallback para síntese usando `PackedByteArray.encode_s16` nativo em C++), cache direto de caminhos MP3 sem `.duplicate()` desnecessário e pool estático de 6 `AudioStreamPlayer` em `CombatSfx`.
+  - **Vegetação & Shaders (`canopy_proximity.gdshader`, `forest_prop.gd`):** Transferência do cálculo de transparência atrás da copa para o `vertex()` shader usando `MODEL_MATRIX[3].xy` e `player_world_pos`, eliminação de `_process()` em todas as instâncias de `ForestProp`, compartilhamento in-place de `ShaderMaterial`s e hub único global de sinais no `GameState`.
+  - **Geração de Texturas & Caches (`retro_level_helpers.gd`, `huwag_ui_theme.gd`, `vfx_library.gd`):** Substituição de laços pixel-a-pixel em GDScript por `GradientTexture2D` e `Image.fill_rect()` nativos em C++, além de cache estático para texturas de coração, frames do gato Pusa e `SpriteFrames` de VFX.
+  - **Cenário, Entidades e Pós-processamento (`street_preview.gd`, `player.gd`, `santelmo.gd`, `watching_eye.gd`, `corrupted_eye_swarm.gd`, `aquatic_creature.gd`, `npc_entity.gd`, `main.gd`, `perception_filter.gdshader`):** Remoção de 250 árvores fora da área visível ao norte em `StreetPreview` (`forest_props` de 663 para 413), throttling/culling de fios aéreos, eliminação de `queue_redraw()` contínuo fora de telegrafo/combate, throttling por distância em Santelmos, desativação de olhos ocultos/não corrompidos, deduplicação de atualizações de HUD/uniforms e atalhos condicionais no shader de percepção.
+
+### 2.30 Capa Procedural em Pixel Art Pura (Cruz Luminosa da Graça & Igreja de Agdangan)
+- **Arquivos Regenerados:** `assets/ui/title_cover.png`, `assets/ui/title_cover_day.png`, `assets/ui/title_cover_afternoon.png`, `assets/ui/title_cover_night.png` (`640×360` px em grade lógica pura `320×180` 2×2 Nearest Neighbor).
+- **Script Gerador:** `scripts/tools/generate_title_cover_pixelart.gd` — construído 100% em código puro GDScript (zero geração por IA em runtime ou build, zero ruído Bayer, zero ativos externos), retratando a janela do quarto de Huwag com tábuas limpas, venezianas inclinadas, Rádio BFP, frasco de comprimidos, capacete BFP e machado, voltada para a Igreja Paroquial de Santo Isidoro e a Torre da Cruz Luminosa da Graça em Agdangan (Quezon, Filipinas).
+- **Licença:** MIT interna / 100% autoral do projeto Huwag.
+
+### 2.31 Nova Capa Aberta — Praça e Rua de Agdangan (Pixel Art 640×360 + Barra Minimalista)
+- **Arquivos Atualizados (`640×360` nativo, Nearest Neighbor, lossless):**
+  - `res://assets/ui/title_cover.png` e `res://assets/ui/title_cover_day.png` (**Manhã / Dia** — estado padrão sem save)
+  - `res://assets/ui/title_cover_afternoon.png` (**Tarde dourada** — entardecer tropical)
+  - `res://assets/ui/title_cover_night.png` (**Noite estrelada** — lua crescente, Cruz Luminosa acesa, postes e sari-sari iluminados)
+- **Origem & Processamento:** Ilustração panorâmica sem personagens, texto ou fumaça retratando a praça/rua de **Agdangan, Quezon** com a **Torre da Cruz Luminosa da Graça**, **Igreja Paroquial de Santo Isidoro**, casas, loja *sari-sari*, postes com fios elétricos e palmeiras tropicais, quantizada e limpa em `640×360` nativo via `scripts/tools/process_title_cover.gd` (`Median-Cut`, restauração de destaques luminosos da Cruz e remoção de ruído isolado). Licença MIT interna do projeto Huwag, zero dependências/assets RTP externos.
+- **Interface & Efeitos Vivos (`scenes/menu/TitleScreen.tscn`, `scripts/menu/title_screen.gd`, `shaders/title_cover_fx.gdshader`):** Título `HUWAG` centralizado no topo, barra horizontal minimalista (`NOVO JOGO | CARREGAR JOGO | CRÉDITOS | SAIR`) harmonizada dinamicamente ao horário e Ato ativo, navegação horizontal/vertical por teclado/mouse, paralaxe suave, brisa nas copas laterais, nuvens recortadas atrás da torre, estrelas, vaga-lumes, cintilação da Cruz Luminosa e reação sutil ao clique na Torre.
+
+
+
 
 
 

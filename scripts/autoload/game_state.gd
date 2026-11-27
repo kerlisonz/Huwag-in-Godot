@@ -115,6 +115,7 @@ var water_boss_defeated: bool = false
 var equipped_outfit: String = "casual" # "casual" (Imagem 3) ou "bfp" (Uniforme de Bombeiro)
 
 const FOREST_SANTELMO_TOTAL := 16
+const FOREST_SANTELMO_REQUIRED := 8
 const ACT2_STREET_TASK_NPCS: Array[String] = ["NPC_Aling_Nena", "NPC_Mang_Carding", "NPC_Feirante"]
 const ACT2_NORMAL_MISSION_SWITCHES: Array[String] = [
 	"009_Missao_chave1_concluida",
@@ -617,7 +618,7 @@ func _sync_task_for_switch(key: String, value: bool) -> void:
 		"013_Missao_chave3_concluida":
 			complete_task("ato2_missao_3")
 		"014_Floresta_liberada":
-			start_task("ato2_resgate_floresta", "Purificar os 16 Santelmos e resgatar o gatinho", FOREST_SANTELMO_TOTAL)
+			start_task("ato2_resgate_floresta", "Purificar %d Santelmos e resgatar o gatinho" % FOREST_SANTELMO_REQUIRED, FOREST_SANTELMO_REQUIRED)
 		"018_Gatinho_devolvido":
 			complete_task("ato2_resgate_floresta")
 		"019_Ato2_concluido":
@@ -731,10 +732,10 @@ func mark_forest_santelmo_defeated(santelmo_id: String) -> void:
 		return
 	defeated_forest_santelmos[santelmo_id] = true
 	var count := get_defeated_forest_santelmo_count()
-	if count >= FOREST_SANTELMO_TOTAL:
+	if count >= FOREST_SANTELMO_REQUIRED:
 		complete_task("forest_santelmos")
 	else:
-		update_task_progress("forest_santelmos", count, "Extinguir os 16 Santelmos da Trilha da Floresta", FOREST_SANTELMO_TOTAL)
+		update_task_progress("forest_santelmos", count, "Purificar %d Santelmos na Trilha da Floresta" % FOREST_SANTELMO_REQUIRED, FOREST_SANTELMO_REQUIRED)
 
 
 func is_forest_santelmo_defeated(santelmo_id: String) -> bool:
@@ -750,7 +751,7 @@ func get_defeated_forest_santelmo_count() -> int:
 
 
 func get_remaining_forest_santelmo_count() -> int:
-	return maxi(0, FOREST_SANTELMO_TOTAL - get_defeated_forest_santelmo_count())
+	return maxi(0, FOREST_SANTELMO_REQUIRED - get_defeated_forest_santelmo_count())
 
 
 func are_all_forest_santelmos_defeated() -> bool:

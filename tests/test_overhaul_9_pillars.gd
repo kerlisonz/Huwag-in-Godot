@@ -139,9 +139,10 @@ func _run_all() -> void:
 	_assert_ok(title_ui.get_node_or_null("OsdTapeLabel") == null, "Sem OSD VHS SP/REC")
 	var cover := title_ui.get_node_or_null("CoverArt") as TextureRect
 	_assert_ok(cover != null and cover.texture != null, "CoverArt presente com textura")
-	var btn_names := ["BtnNewGame", "BtnContinue", "BtnLoadGame", "BtnOptions", "BtnMusicCredits", "BtnExit"]
+	var btn_names := ["BtnNewGame", "BtnLoadGame", "BtnMusicCredits", "BtnExit"]
 	for bn in btn_names:
 		_assert_ok(title_ui.get_node_or_null("MenuContainer/MenuVBox/" + bn) != null, "Botão do menu presente: " + bn)
+	_assert_ok(title_ui.get_node_or_null("MenuContainer/MenuVBox/BtnContinue") == null and title_ui.get_node_or_null("MenuContainer/MenuVBox/BtnOptions") == null, "Botões BtnContinue e BtnOptions removidos do menu")
 	var menu_cont := title_ui.get_node_or_null("MenuContainer") as Control
 	var save_lbl := title_ui.get_node_or_null("SaveSummaryLabel") as Control
 	_assert_ok(menu_cont != null and save_lbl != null and (menu_cont.position.y + menu_cont.size.y) <= save_lbl.position.y,
@@ -155,7 +156,7 @@ func _run_all() -> void:
 	_assert_ok(credits_list != null and credits_list.get_child_count() >= 6, "Modal de Créditos Musicais lista >= 6 faixas")
 	title_ui.queue_free()
 	await process_frame
-	print("[PASS] Pilar 4: TitleScreen limpa + 6 botões + Créditos Musicais validados.")
+	print("[PASS] Pilar 4: TitleScreen limpa + 4 botões essenciais + Créditos Musicais validados.")
 
 	# ------------------------------------------------------------------
 	# PILAR 5 & 8: Retratos 96x96 Transparentes (48) + DialogueBox Omori

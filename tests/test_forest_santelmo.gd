@@ -65,7 +65,11 @@ func _run_forest_suite() -> void:
 	assert(trail_trees != null and trail_trees.y_sort_enabled and trail_trees.get_child_count() >= 300,
 		"ForestTrail deve conter ObstaclesYsort/ForestTrees com y_sort_enabled e pinheiros escalonados!")
 	assert(trail._santelmos.size() >= 8, "ForestTrail deve ter >= 8 Santelmos distribuídos (atual=%d)!" % trail._santelmos.size())
-	print("[PASS] ForestTrail v2 + %d Santelmos (wander/patrol/ambush) confirmados!" % trail._santelmos.size())
+	assert(trail.get_node_or_null("Interactables/Vestigios_Santelmo") == null, "Interação Vestigios_Santelmo (Brasas de Santelmo) não deve existir na trilha!")
+	for enemy_node in get_nodes_in_group("enemies"):
+		for ch in enemy_node.get_children():
+			assert(not (ch is Interactable), "Santelmo/inimigo %s não deve conter Interactable!" % enemy_node.name)
+	print("[PASS] ForestTrail v2 + %d Santelmos (wander/patrol/ambush) sem interação confirmados!" % trail._santelmos.size())
 
 	# ----------------------------------------------------
 	# 3. TESTE DE COMBATE DO SANTELMO & FRAQUEZA ELEMENTAL À ÁGUA

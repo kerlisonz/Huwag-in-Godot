@@ -14,11 +14,13 @@ extends Sprite2D
 
 var pupil_sprite: Sprite2D = null
 var pupil_offset: Vector2 = Vector2.ZERO
+var externally_tracked: bool = false
 
 var _blink_cooldown: float = 3.0
 var _blink_timer: float = 0.0
 var _tremor_phase: float = 0.0
 var _base_scale: Vector2 = Vector2.ONE
+var _cached_player: Node2D = null
 
 static var _sclera_variants: Dictionary = {}
 static var _pupil_variants: Dictionary = {}
@@ -38,7 +40,12 @@ func _ready() -> void:
 	_ensure_pupil_node()
 	_blink_cooldown = randf_range(blink_interval_min, blink_interval_max)
 	_tremor_phase = randf_range(0.0, TAU)
-	set_process(true)
+	set_process(is_visible_in_tree())
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and is_inside_tree():
+		set_process(is_visible_in_tree())
 
 
 func set_variant(variant_idx: int) -> void:
@@ -64,15 +71,19 @@ func _ensure_pupil_node() -> void:
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
+		set_process(false)
 		return
 	_tremor_phase += delta * 14.0
 	_update_blink(delta)
-	var tree := get_tree()
-	if tree == null:
+	if externally_tracked:
 		return
-	var player := tree.get_first_node_in_group("player") as Node2D
-	if player != null and is_instance_valid(player):
-		update_tracking_for_position(player.global_position)
+	if _cached_player == null or not is_instance_valid(_cached_player) or not _cached_player.is_inside_tree():
+		var tree := get_tree()
+		if tree == null:
+			return
+		_cached_player = tree.get_first_node_in_group("player") as Node2D
+	if _cached_player != null and is_instance_valid(_cached_player):
+		update_tracking_for_position(_cached_player.global_position)
 
 
 func _update_blink(delta: float) -> void:
@@ -205,6 +216,11 @@ static func _get_pupil_texture(variant_idx: int) -> ImageTexture:
 
 
 static func _fill_rect(img: Image, x0: int, y0: int, w: int, h: int, col: Color) -> void:
-	for y in range(maxi(0, y0), mini(img.get_height(), y0 + h)):
-		for x in range(maxi(0, x0), mini(img.get_width(), x0 + w)):
-			img.set_pixel(x, y, col)
+	var rx0 := maxi(0, x0)
+	var ry0 := maxi(0, y0)
+	var rx1 := mini(img.get_width(), x0 + w)
+	var ry1 := mini(img.get_height(), y0 + h)
+	var rw := rx1 - rx0
+	var rh := ry1 - ry0
+	if rw > 0 and rh > 0:
+		img.fill_rect(Rect2i(rx0, ry0, rw, rh), col)

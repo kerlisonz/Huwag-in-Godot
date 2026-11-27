@@ -1,37 +1,31 @@
 extends Control
 
-const SANTELMO_TEX: Texture2D = preload("res://assets/enemies/santelmo.png")
-const VIEWPORT_BASE := Vector2(640.0, 360.0)
-const HUWAG_BODY_RECT := Rect2(460.0, 156.0, 52.0, 128.0)
-const HUWAG_REFLECTION_POS := Vector2(486.0, 342.0)
-const GUARDIAN_DEEP_POS := Vector2(362.0, 282.0)
+const COVER_DAY_TEX: Texture2D = preload("res://assets/ui/title_cover_day.png")
+const COVER_AFTERNOON_TEX: Texture2D = preload("res://assets/ui/title_cover_afternoon.png")
+const COVER_NIGHT_TEX: Texture2D = preload("res://assets/ui/title_cover_night.png")
 
-var _lagoon_water_poly: PackedVector2Array = PackedVector2Array([
-	Vector2(284.0, 188.0),
-	Vector2(522.0, 188.0),
-	Vector2(534.0, 242.0),
-	Vector2(516.0, 266.0),
-	Vector2(422.0, 272.0),
-	Vector2(418.0, 304.0),
-	Vector2(488.0, 326.0),
-	Vector2(548.0, 358.0),
-	Vector2(168.0, 358.0),
-	Vector2(182.0, 302.0),
-	Vector2(236.0, 248.0),
-])
+const VIEWPORT_BASE := Vector2(640.0, 360.0)
+const WINDOW_BASE_POS := Vector2.ZERO
+const WINDOW_BASE_SIZE := Vector2(640.0, 360.0)
+
+# Marcos em coordenadas globais (640x360) para a Torre da Cruz Luminosa e céu aberto de Agdangan
+const TOWER_CROSS_RECT := Rect2(396.0, 36.0, 92.0, 232.0)
+const CROSS_CENTER := Vector2(442.0, 61.0)
+const SHAFT_CROSS_CENTER := Vector2(443.0, 190.0)
+const SMOKE_ORIGIN := Vector2(316.0, 240.0)
 
 @onready var backdrop_rect: ColorRect = get_node_or_null("Backdrop") as ColorRect
 @onready var cover_art: TextureRect = $CoverArt
+@onready var window_clip: Control = get_node_or_null("WindowClip") as Control
+@onready var exterior_fx: Control = get_node_or_null("WindowClip/ExteriorFX") as Control
 @onready var mist_overlay: ColorRect = $MistOverlay
 @onready var ambient_fx: Control = $AmbientFX
 @onready var title_label: Label = $HeaderBox/TitleLabel
 @onready var subtitle_label: Label = $HeaderBox/SubtitleLabel
 @onready var menu_container: PanelContainer = $MenuContainer
-@onready var menu_vbox: VBoxContainer = $MenuContainer/MenuVBox
+@onready var menu_vbox: Control = $MenuContainer/MenuVBox
 @onready var btn_new_game: Button = $MenuContainer/MenuVBox/BtnNewGame
-@onready var btn_continue: Button = $MenuContainer/MenuVBox/BtnContinue
 @onready var btn_load_game: Button = $MenuContainer/MenuVBox/BtnLoadGame
-@onready var btn_options: Button = $MenuContainer/MenuVBox/BtnOptions
 @onready var btn_music_credits: Button = $MenuContainer/MenuVBox/BtnMusicCredits
 @onready var btn_exit: Button = $MenuContainer/MenuVBox/BtnExit
 @onready var hand_cursor: TextureRect = $HandCursor
@@ -61,23 +55,33 @@ var _base_texts: Array[String] = []
 var _selected_index: int = 0
 var _anim_time: float = 0.0
 
-# Estado narrativo e interativo da capa da Clareira da Lagoa
+# Estado narrativo, horário (morning/afternoon/night) e efeitos vivos em cena aberta
+var _cover_period: String = "morning"
 var _cover_act: int = 1
 var _cover_corrupted: bool = false
 var _mouse_pos: Vector2 = Vector2(320.0, 180.0)
 var _parallax_norm: Vector2 = Vector2.ZERO
 var _hovering_interactive: bool = false
+var _hovered_target: String = ""
 
-var _fireflies: Array[Dictionary] = []
-var _santelmos: Array[Dictionary] = []
-var _forest_eyes: Array[Dictionary] = []
-var _water_ripples: Array[Dictionary] = []
-var _spark_bursts: Array[Dictionary] = []
+var _clouds: Array[Dictionary] = []
+var _birds: Array[Dictionary] = []
+var _stars: Array[Dictionary] = []
+var _shooting_star: Dictionary = {}
+var _shooting_star_cd: float = 9.0
+var _village_lights: Array[Dictionary] = []
+var _exterior_fireflies: Array[Dictionary] = []
+var _wind_leaves: Array[Dictionary] = []
+var _smoke_wisps: Array[Dictionary] = []
+var _dust_motes: Array[Dictionary] = []
 
-var _shader_ripple_uv: Vector2 = Vector2(0.66, 0.78)
-var _shader_ripple_age: float = 99.0
-var _reflection_pulse: float = 0.0
-var _spark_emit_accum: float = 0.0
+var _psyche_pulse: float = 0.0
+var _cross_pulse: float = 0.0
+var _wind_gust: float = 0.0
+
+
+func get_cover_period() -> String:
+	return _cover_period
 
 
 func _ready() -> void:
@@ -88,6 +92,9 @@ func _ready() -> void:
 		backdrop_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if cover_art:
 		cover_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if window_clip:
+		window_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		window_clip.clip_contents = true
 	if mist_overlay:
 		mist_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -96,28 +103,32 @@ func _ready() -> void:
 		save_load_panel.slot_action_completed.connect(_on_slot_loaded)
 		save_load_panel.panel_closed.connect(func():
 			_check_save_state()
-			if btn_load_game:
+			if btn_load_game and not btn_load_game.disabled:
 				btn_load_game.grab_focus()
+			elif btn_new_game:
+				btn_new_game.grab_focus()
 		)
 
 	fade_overlay.visible = false
 	fade_overlay.color = Color(0, 0, 0, 0)
 
-	_buttons = [btn_new_game, btn_continue, btn_load_game, btn_options, btn_music_credits, btn_exit]
-	var empty_style := StyleBoxEmpty.new()
+	_buttons = [btn_new_game, btn_load_game, btn_music_credits, btn_exit]
+	var btn_empty := StyleBoxEmpty.new()
+	btn_empty.content_margin_left = 20.0
+	btn_empty.content_margin_right = 8.0
+	btn_empty.content_margin_top = 1.0
+	btn_empty.content_margin_bottom = 1.0
 	for i in range(_buttons.size()):
 		var btn := _buttons[i]
-		_base_texts.append(btn.text)
-		btn.text = "      " + _base_texts[i]
+		_base_texts.append(btn.text.strip_edges())
+		btn.text = _base_texts[i]
 		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
-			btn.add_theme_stylebox_override(st, empty_style)
+			btn.add_theme_stylebox_override(st, btn_empty)
 		btn.mouse_entered.connect(_on_button_mouse_entered.bind(i))
 		btn.focus_entered.connect(_on_button_focused.bind(i))
 
 	btn_new_game.pressed.connect(_on_new_game_pressed)
-	btn_continue.pressed.connect(_on_continue_pressed)
 	btn_load_game.pressed.connect(_on_load_game_pressed)
-	btn_options.pressed.connect(_on_options_pressed)
 	btn_music_credits.pressed.connect(_on_credits_pressed)
 	btn_exit.pressed.connect(_on_exit_pressed)
 
@@ -150,6 +161,11 @@ func _ready() -> void:
 	if slider_sfx:
 		slider_sfx.value_changed.connect(_on_volume_slider_changed)
 
+	if exterior_fx:
+		exterior_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		exterior_fx.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		exterior_fx.draw.connect(_draw_exterior_fx)
+
 	if ambient_fx:
 		ambient_fx.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		ambient_fx.draw.connect(_draw_ambient_fx)
@@ -176,7 +192,8 @@ func _is_any_modal_open() -> bool:
 
 
 func _detect_saved_cover_state() -> Dictionary:
-	var result := {"act": 1, "corrupted": false}
+	var default_mins: int = int(GameState.day_start_minutes) if "day_start_minutes" in GameState else 390
+	var result := {"period": "morning", "clock_minutes": default_mins, "act": 1, "corrupted": false}
 	var has_save: bool = GameState.has_any_save() if GameState.has_method("has_any_save") else GameState.has_save_file()
 	if not has_save:
 		return result
@@ -184,13 +201,20 @@ func _detect_saved_cover_state() -> Dictionary:
 	var s: Dictionary = GameState.get_save_summary()
 	var ato := clampi(int(s.get("ato", 1)), 1, 3)
 	var corrupted := bool(s.get("corrupted", false))
+	var saved_mins: int = int(s.get("clock_minutes", 0))
+	if saved_mins <= 0:
+		saved_mins = 960 if bool(s.get("is_afternoon", false)) else default_mins
 
-	# Verifica também switches canônicas de dose alta / percepção no arquivo JSON mais recente
 	var raw_dict := _read_latest_save_raw_dict()
 	if not raw_dict.is_empty():
 		var sw: Dictionary = raw_dict.get("switches", {})
 		var vars: Dictionary = raw_dict.get("variables", {})
 		var p_mode: int = int(raw_dict.get("perception_mode", 0))
+		if raw_dict.has("clock_minutes"):
+			saved_mins = clampi(int(raw_dict.get("clock_minutes", saved_mins)), 0, 1439)
+		elif raw_dict.has("is_afternoon"):
+			saved_mins = 960 if bool(raw_dict.get("is_afternoon", false)) else default_mins
+
 		if p_mode == GameState.PerceptionMode.UNFILTERED_ACT3 or bool(sw.get("022_Ato3_iniciado", false)):
 			ato = 3
 		elif ato < 3:
@@ -199,6 +223,16 @@ func _detect_saved_cover_state() -> Dictionary:
 			if (high_dose and not nurse_rev) or int(vars.get("Intoxicacao", 0)) >= 2:
 				corrupted = true
 
+	var period := "morning"
+	if GameState.has_method("get_day_period"):
+		period = str(GameState.get_day_period(saved_mins))
+	elif saved_mins >= 720 and saved_mins < 1080:
+		period = "afternoon"
+	elif saved_mins < 360 or saved_mins >= 1080:
+		period = "night"
+
+	result["period"] = period
+	result["clock_minutes"] = saved_mins
 	result["act"] = ato
 	result["corrupted"] = corrupted and ato < 3
 	return result
@@ -224,16 +258,38 @@ func _read_latest_save_raw_dict() -> Dictionary:
 	return {}
 
 
-func apply_cover_act_preview(act: int, corrupted: bool = false) -> void:
+func apply_cover_state_preview(period: String, act: int = 1, corrupted: bool = false) -> void:
+	var norm_period := period if period in ["morning", "afternoon", "night"] else "morning"
+	_cover_period = norm_period
 	_cover_act = clampi(act, 1, 3)
 	_cover_corrupted = corrupted and _cover_act < 3
-	_shader_ripple_age = 99.0
-	_reflection_pulse = 0.0
+	_psyche_pulse = 0.0
+	_cross_pulse = 0.0
+	_wind_gust = 0.0
+	_apply_cover_period_texture()
 	_init_ambient_elements()
 	_sync_cover_visual_uniforms()
 	_sync_title_ambience()
+	if exterior_fx:
+		exterior_fx.queue_redraw()
 	if ambient_fx:
 		ambient_fx.queue_redraw()
+
+
+func apply_cover_act_preview(act: int, corrupted: bool = false) -> void:
+	apply_cover_state_preview(_cover_period, act, corrupted)
+
+
+func _apply_cover_period_texture() -> void:
+	if cover_art != null:
+		match _cover_period:
+			"afternoon":
+				cover_art.texture = COVER_AFTERNOON_TEX
+			"night":
+				cover_art.texture = COVER_NIGHT_TEX
+			_:
+				cover_art.texture = COVER_DAY_TEX
+	_apply_harmonized_bar_style()
 
 
 func _sync_title_ambience() -> void:
@@ -246,70 +302,143 @@ func _sync_title_ambience() -> void:
 		am.play_ambience("act3_ambience", -15.0)
 	elif _cover_corrupted:
 		am.play_ambience("corrupted_ambience", -14.5)
-	else:
+	elif _cover_period == "night":
 		am.play_ambience("night_ambience", -13.5)
+	elif _cover_period == "afternoon":
+		am.play_ambience("afternoon_ambience", -14.5)
+	else:
+		am.play_ambience("morning_ambience", -15.0)
+
+
+func _is_sky_landmark_blocked(px: float, py: float) -> bool:
+	# Evita estrelas sobre a Lua (noite), Torre da Cruz Luminosa, Torre da Igreja e copas laterais
+	if _cover_period == "night" and px >= 92.0 and px <= 162.0 and py >= 26.0 and py <= 96.0:
+		return true
+	if px >= 388.0 and px <= 496.0 and py >= 28.0:
+		return true
+	if px >= 348.0 and px <= 392.0 and py >= 136.0:
+		return true
+	if (px < 72.0 and py >= 84.0) or (px > 578.0 and py >= 94.0):
+		return true
+	return false
 
 
 func _init_ambient_elements() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 941122 + _cover_act * 137 + (31 if _cover_corrupted else 0)
+	var period_seed := 11 if _cover_period == "afternoon" else (29 if _cover_period == "night" else 3)
+	rng.seed = 941122 + _cover_act * 137 + period_seed * 19 + (31 if _cover_corrupted else 0)
 
-	_fireflies.clear()
-	_santelmos.clear()
-	_forest_eyes.clear()
-	_water_ripples.clear()
-	_spark_bursts.clear()
+	_clouds.clear()
+	_birds.clear()
+	_stars.clear()
+	_shooting_star.clear()
+	_shooting_star_cd = rng.randf_range(7.0, 14.0)
+	_village_lights.clear()
+	_exterior_fireflies.clear()
+	_wind_leaves.clear()
+	_smoke_wisps.clear()
+	_dust_motes.clear()
 
-	var particle_count := 16 if _cover_act >= 3 else (24 if _cover_corrupted else 18)
-	for i in range(particle_count):
-		var min_y: float = 28.0 if _cover_act >= 3 else 138.0
-		_fireflies.append({
-			"base": Vector2(rng.randf_range(210.0, 620.0), rng.randf_range(min_y, 336.0)),
-			"amp": Vector2(rng.randf_range(6.0, 17.0), rng.randf_range(4.0, 12.0)),
-			"speed": rng.randf_range(0.45, 1.25),
+	# 1. Nuvens pixel art em 2 planos passando por trás da Torre da Cruz e da Igreja
+	var cloud_count := 4 if _cover_period == "night" else 6
+	for i in range(cloud_count):
+		_clouds.append({
+			"x": rng.randf_range(-24.0, WINDOW_BASE_SIZE.x + 24.0),
+			"y": rng.randf_range(16.0, 122.0),
+			"w": rng.randi_range(26, 48),
+			"speed": rng.randf_range(3.5, 7.5) * (0.7 if _cover_period == "night" else 1.0),
+			"depth": 0.65 if i % 2 == 0 else 1.15,
+		})
+
+	# 2. Pássaros cruzando o céu aberto de Agdangan (Dia e Tarde nos Atos 1-2)
+	if _cover_period != "night" and _cover_act < 3:
+		var bird_count := 4 if _cover_period == "morning" else 5
+		for i in range(bird_count):
+			_birds.append({
+				"x": rng.randf_range(40.0, WINDOW_BASE_SIZE.x - 40.0),
+				"y": rng.randf_range(20.0, 126.0),
+				"vx": rng.randf_range(14.0, 24.0) * (-1.0 if i % 2 == 1 else 1.0),
+				"phase": rng.randf_range(0.0, TAU),
+				"bob_amp": rng.randf_range(2.0, 4.2),
+			})
+
+	# 3. Estrelas cintilantes, focos quentes dos postes/sari-sari e vaga-lumes (Noite)
+	if _cover_period == "night":
+		var star_attempts := 0
+		while _stars.size() < 20 and star_attempts < 140:
+			star_attempts += 1
+			var sx := rng.randf_range(12.0, WINDOW_BASE_SIZE.x - 12.0)
+			var sy := rng.randf_range(8.0, 134.0)
+			if _is_sky_landmark_blocked(sx, sy):
+				continue
+			_stars.append({
+				"pos": Vector2(roundf(sx), roundf(sy)),
+				"phase": rng.randf_range(0.0, TAU),
+				"speed": rng.randf_range(1.4, 3.6),
+			})
+
+		if _cover_act < 3:
+			var light_anchors: Array[Vector2] = [
+				Vector2(140.0, 152.0),
+				Vector2(228.0, 198.0),
+				Vector2(528.0, 152.0),
+				Vector2(466.0, 198.0),
+				Vector2(128.0, 260.0),
+				Vector2(146.0, 258.0),
+				Vector2(558.0, 254.0),
+			]
+			for idx in range(light_anchors.size()):
+				_village_lights.append({
+					"pos": light_anchors[idx],
+					"phase": float(idx) * 1.35,
+				})
+
+			for i in range(12):
+				var side_x := rng.randf_range(18.0, 114.0) if (i % 3 == 0) else (rng.randf_range(522.0, 622.0) if (i % 3 == 1) else rng.randf_range(210.0, 420.0))
+				var side_y := rng.randf_range(150.0, 272.0) if (i % 3 != 2) else rng.randf_range(236.0, 270.0)
+				_exterior_fireflies.append({
+					"base": Vector2(side_x, side_y),
+					"amp": Vector2(rng.randf_range(4.0, 11.0), rng.randf_range(3.0, 7.0)),
+					"speed": rng.randf_range(0.65, 1.45),
+					"phase": rng.randf_range(0.0, TAU),
+				})
+
+	# 4. Folhas ao vento na praça/rua (Dia e Tarde)
+	if _cover_period != "night":
+		var leaf_count := 7 if _cover_act < 3 else 3
+		for i in range(leaf_count):
+			_wind_leaves.append({
+				"x": rng.randf_range(0.0, WINDOW_BASE_SIZE.x),
+				"y": rng.randf_range(60.0, 270.0),
+				"vx": rng.randf_range(22.0, 36.0),
+				"vy": rng.randf_range(3.0, 9.0),
+				"phase": rng.randf_range(0.0, TAU),
+			})
+
+	# 5. Bruma/cinzas escuras sutis APENAS no Ato 2 Corrompido (zero fumaça nos períodos normais)
+	if _cover_corrupted:
+		for i in range(6):
+			_smoke_wisps.append({
+				"t": float(i) / 6.0,
+				"life": rng.randf_range(3.8, 5.4),
+				"drift_x": rng.randf_range(10.0, 20.0),
+				"phase": rng.randf_range(0.0, TAU),
+				"wide": (i % 2 == 0),
+			})
+
+	# 6. Motas atmosféricas na rua/praça (douradas à Tarde, frias à Noite, cinzas no Ato 3)
+	var mote_count := 22 if _cover_period == "afternoon" else 18
+	for i in range(mote_count):
+		_dust_motes.append({
+			"base": Vector2(rng.randf_range(24.0, 616.0), rng.randf_range(66.0, 340.0)),
+			"amp": Vector2(rng.randf_range(5.0, 14.0), rng.randf_range(3.0, 9.0)),
+			"speed": rng.randf_range(0.42, 1.05),
 			"phase": rng.randf_range(0.0, TAU),
 			"disp": Vector2.ZERO,
 			"vel": Vector2.ZERO,
-			"depth": rng.randf_range(0.65, 1.45),
-			"is_ember": (_cover_act < 3) and (i % (2 if _cover_corrupted else 4) == 0),
+			"depth": rng.randf_range(0.65, 1.3),
 			"is_ash": _cover_act >= 3,
 		})
-
-	if _cover_act < 3:
-		# Santelmos flutuando suavemente sobre a Lagoa Espelhada
-		var santelmo_anchors: Array[Vector2] = [
-			Vector2(304.0, 258.0),
-			Vector2(386.0, 218.0),
-			Vector2(422.0, 270.0),
-		]
-		if _cover_corrupted:
-			santelmo_anchors.append(Vector2(342.0, 298.0))
-
-		for idx in range(santelmo_anchors.size()):
-			var home := santelmo_anchors[idx]
-			_santelmos.append({
-				"home": home,
-				"pos": home,
-				"nudge": Vector2.ZERO,
-				"phase": float(idx) * 1.85 + 0.4,
-				"hover": 0.0,
-				"flare": 0.0,
-			})
-
-		# Olhos tímidos nas copas escuras e fendas rochosas: piscam e se escondem ao passar o cursor
-		var base_eyes: Array[Dictionary] = [
-			{"pos": Vector2(185.0, 108.0), "phase": 0.6, "spread": 5.0, "hide_cd": 0.0, "scared": 0.0},
-			{"pos": Vector2(286.0, 106.0), "phase": 2.3, "spread": 5.0, "hide_cd": 0.0, "scared": 0.0},
-			{"pos": Vector2(394.0, 164.0), "phase": 4.1, "spread": 4.0, "hide_cd": 0.0, "scared": 0.0},
-			{"pos": Vector2(598.0, 142.0), "phase": 5.2, "spread": 5.0, "hide_cd": 0.0, "scared": 0.0},
-		]
-		if _cover_corrupted:
-			base_eyes.append_array([
-				{"pos": Vector2(142.0, 68.0), "phase": 1.4, "spread": 5.0, "hide_cd": 0.0, "scared": 0.0},
-				{"pos": Vector2(332.0, 156.0), "phase": 3.2, "spread": 4.0, "hide_cd": 0.0, "scared": 0.0},
-				{"pos": Vector2(572.0, 206.0), "phase": 0.9, "spread": 5.0, "hide_cd": 0.0, "scared": 0.0},
-			])
-		_forest_eyes = base_eyes
 
 
 func _sync_cover_visual_uniforms() -> void:
@@ -320,41 +449,52 @@ func _sync_cover_visual_uniforms() -> void:
 		var sm := cover_art.material as ShaderMaterial
 		var sat := 1.0
 		var tint := Vector3(1.0, 1.0, 1.0)
-		var wave_str := 1.0
+		var wind_str := 1.0 + _wind_gust * 1.15
+		var corr_mix := 0.0
 		if _cover_act >= 3:
-			sat = 0.14
-			tint = Vector3(0.86, 0.89, 0.93)
-			wave_str = 0.22
+			sat = 0.12
+			tint = Vector3(0.86, 0.89, 0.94)
+			wind_str = 0.45 + _wind_gust * 0.6
 		elif _cover_corrupted:
-			sat = 1.08
-			tint = Vector3(1.04, 0.94, 1.06)
-			wave_str = 1.28
+			sat = 0.90
+			tint = Vector3(0.95, 0.90, 1.08)
+			wind_str = 1.25 + _wind_gust * 1.15
+			corr_mix = 1.0
 		elif _cover_act == 2:
-			sat = 0.96
-			tint = Vector3(0.98, 0.97, 1.03)
-			wave_str = 1.08
+			sat = 0.97
+			tint = Vector3(0.99, 0.98, 1.02)
 
+		sm.set_shader_parameter("pixel_grid", Vector2(640.0, 360.0))
+		sm.set_shader_parameter("window_uv_min", Vector2(0.0, 0.0))
+		sm.set_shader_parameter("window_uv_max", Vector2(1.0, 1.0))
+		sm.set_shader_parameter("wind_strength", wind_str)
 		sm.set_shader_parameter("saturation", sat)
 		sm.set_shader_parameter("mood_tint", tint)
-		sm.set_shader_parameter("water_wave_strength", wave_str)
-		sm.set_shader_parameter("ripple_uv", _shader_ripple_uv)
-		sm.set_shader_parameter("ripple_age", _shader_ripple_age)
-		sm.set_shader_parameter("pulse_amount", _reflection_pulse * flash_scale)
+		sm.set_shader_parameter("pulse_amount", _psyche_pulse * flash_scale)
 		sm.set_shader_parameter("vhs_enabled", vhs_on)
+		sm.set_shader_parameter("corrupted_mix", corr_mix * flash_scale)
 
 	if mist_overlay and mist_overlay.material is ShaderMaterial:
 		var mm := mist_overlay.material as ShaderMaterial
 		if _cover_act >= 3:
-			mm.set_shader_parameter("fog_color", Color(0.50, 0.53, 0.57, 0.42))
-			mm.set_shader_parameter("fog_density", 0.24)
+			mm.set_shader_parameter("fog_color", Color(0.52, 0.54, 0.58, 0.18))
+			mm.set_shader_parameter("fog_density", 0.07)
 			mm.set_shader_parameter("distortion_mix", 0.0)
 		elif _cover_corrupted:
-			mm.set_shader_parameter("fog_color", Color(0.24, 0.26, 0.40, 0.44))
-			mm.set_shader_parameter("fog_density", 0.23)
-			mm.set_shader_parameter("distortion_mix", 0.48 if GameState.setting_vhs_effects else 0.15)
+			mm.set_shader_parameter("fog_color", Color(0.24, 0.22, 0.42, 0.26))
+			mm.set_shader_parameter("fog_density", 0.09)
+			mm.set_shader_parameter("distortion_mix", 0.34 if GameState.setting_vhs_effects else 0.10)
+		elif _cover_period == "afternoon":
+			mm.set_shader_parameter("fog_color", Color(0.84, 0.54, 0.30, 0.14))
+			mm.set_shader_parameter("fog_density", 0.04)
+			mm.set_shader_parameter("distortion_mix", 0.0)
+		elif _cover_period == "night":
+			mm.set_shader_parameter("fog_color", Color(0.20, 0.30, 0.46, 0.18))
+			mm.set_shader_parameter("fog_density", 0.05)
+			mm.set_shader_parameter("distortion_mix", 0.0)
 		else:
-			mm.set_shader_parameter("fog_color", Color(0.20, 0.31, 0.43, 0.40))
-			mm.set_shader_parameter("fog_density", 0.16)
+			mm.set_shader_parameter("fog_color", Color(0.68, 0.86, 0.94, 0.10))
+			mm.set_shader_parameter("fog_density", 0.03)
 			mm.set_shader_parameter("distortion_mix", 0.0)
 
 
@@ -369,339 +509,391 @@ func _process(delta: float) -> void:
 	_parallax_norm = _parallax_norm.lerp(target_norm, clampf(delta * 5.2, 0.0, 1.0))
 
 	if cover_art:
-		cover_art.position.x = -8.0 - _parallax_norm.x * 4.4 + sin(_anim_time * 0.22) * 1.6
-		cover_art.position.y = -6.0 - _parallax_norm.y * 2.6 + cos(_anim_time * 0.17) * 1.2
+		var raw_x := -8.0 - _parallax_norm.x * 5.0 + sin(_anim_time * 0.22) * 1.4
+		var raw_y := -6.0 - _parallax_norm.y * 3.0 + cos(_anim_time * 0.17) * 1.0
+		cover_art.position.x = clampf(roundf(raw_x), -15.0, -1.0)
+		cover_art.position.y = clampf(roundf(raw_y), -11.0, -1.0)
+
+	var cover_shift := _get_snapped_cover_shift()
+	if window_clip:
+		window_clip.position = WINDOW_BASE_POS + cover_shift
+		window_clip.size = WINDOW_BASE_SIZE
 
 	if mist_overlay:
-		mist_overlay.position.x = -_parallax_norm.x * 2.2
-		mist_overlay.position.y = -_parallax_norm.y * 1.4
+		mist_overlay.position.x = roundf(-_parallax_norm.x * 2.2)
+		mist_overlay.position.y = roundf(-_parallax_norm.y * 1.4)
 
-	_update_interactive_world(delta, modal_open)
+	_update_interactive_world(delta, modal_open, cover_shift)
 	_sync_cover_visual_uniforms()
 
+	if exterior_fx:
+		exterior_fx.queue_redraw()
 	if ambient_fx:
 		ambient_fx.queue_redraw()
 	_sync_hand_cursor_position()
 
 
-func _update_interactive_world(delta: float, modal_open: bool) -> void:
-	if _shader_ripple_age < 10.0:
-		_shader_ripple_age += delta
-	if _reflection_pulse > 0.0:
-		_reflection_pulse = maxf(0.0, _reflection_pulse - delta * 0.88)
+func _get_snapped_cover_shift() -> Vector2:
+	if cover_art == null:
+		return Vector2.ZERO
+	return (cover_art.position - Vector2(-8.0, -6.0)).round()
 
-	# 1. Partículas (vaga-lumes / brasas ou cinzas frias no Ato 3) desviam suavemente do cursor
-	for ff in _fireflies:
-		var is_ash := bool(ff.get("is_ash", false))
-		var base: Vector2 = ff["base"]
-		var amp: Vector2 = ff["amp"]
-		var sp: float = float(ff["speed"])
-		var ph: float = float(ff["phase"])
-		var disp: Vector2 = ff["disp"]
-		var vel: Vector2 = ff["vel"]
+
+func _update_interactive_world(delta: float, modal_open: bool, cover_shift: Vector2) -> void:
+	_psyche_pulse = maxf(0.0, _psyche_pulse - delta * 0.85)
+	_cross_pulse = maxf(0.0, _cross_pulse - delta * 0.90)
+	_wind_gust = maxf(0.0, _wind_gust - delta * 0.70)
+
+	var gust_mult := 1.0 + _wind_gust * 1.8
+
+	# Nuvens deslizando suavemente atrás da torre
+	for cl in _clouds:
+		cl["x"] = float(cl["x"]) + float(cl["speed"]) * gust_mult * delta
+		if float(cl["x"]) > WINDOW_BASE_SIZE.x + 56.0:
+			cl["x"] = -float(cl["w"]) - 16.0
+
+	# Pássaros cruzando o céu aberto
+	for bd in _birds:
+		bd["x"] = float(bd["x"]) + float(bd["vx"]) * (1.0 + _wind_gust * 0.5) * delta
+		if float(bd["vx"]) > 0.0 and float(bd["x"]) > WINDOW_BASE_SIZE.x + 22.0:
+			bd["x"] = -18.0
+		elif float(bd["vx"]) < 0.0 and float(bd["x"]) < -22.0:
+			bd["x"] = WINDOW_BASE_SIZE.x + 18.0
+
+	# Estrela cadente rara à noite
+	if _cover_period == "night" and _cover_act < 3 and not GameState.setting_flash_reduction:
+		if _shooting_star.is_empty():
+			_shooting_star_cd -= delta
+			if _shooting_star_cd <= 0.0:
+				_shooting_star_cd = randf_range(9.0, 16.0)
+				_shooting_star = {
+					"pos": Vector2(randf_range(170.0, 360.0), randf_range(16.0, 44.0)),
+					"vel": Vector2(135.0, 52.0),
+					"age": 0.0,
+					"dur": 0.52,
+				}
+		else:
+			_shooting_star["age"] = float(_shooting_star["age"]) + delta
+			_shooting_star["pos"] = (_shooting_star["pos"] as Vector2) + (_shooting_star["vel"] as Vector2) * delta
+			if float(_shooting_star["age"]) >= float(_shooting_star["dur"]):
+				_shooting_star.clear()
+
+	# Folhas ao vento na rua
+	for lf in _wind_leaves:
+		lf["x"] = float(lf["x"]) + float(lf["vx"]) * gust_mult * delta
+		lf["y"] = float(lf["y"]) + float(lf["vy"]) * delta
+		if float(lf["x"]) > WINDOW_BASE_SIZE.x + 12.0 or float(lf["y"]) > WINDOW_BASE_SIZE.y - 24.0:
+			lf["x"] = randf_range(-16.0, 60.0)
+			lf["y"] = randf_range(60.0, 240.0)
+
+	# Volutas sutis no Ato 2 Corrompido
+	for sw in _smoke_wisps:
+		var tw: float = float(sw["t"]) + delta / float(sw["life"])
+		if tw >= 1.0:
+			tw = fmod(tw, 1.0)
+		sw["t"] = tw
+
+	# Partículas atmosféricas interativas com o mouse
+	for dm in _dust_motes:
+		var is_ash := bool(dm.get("is_ash", false))
+		var base: Vector2 = dm["base"]
+		var amp: Vector2 = dm["amp"]
+		var sp: float = float(dm["speed"])
+		var ph: float = float(dm["phase"])
+		var disp: Vector2 = dm["disp"]
+		var vel: Vector2 = dm["vel"]
 
 		if is_ash:
-			base.y += delta * (7.5 + sp * 4.5)
-			base.x += sin(_anim_time * 0.6 + ph) * delta * 3.5
-			if base.y > 352.0:
-				base.y = 16.0
-			ff["base"] = base
+			base.y += delta * (7.0 + sp * 4.0)
+			if base.y > 348.0:
+				base.y = 48.0
+			dm["base"] = base
 
-		var natural_pos := Vector2(
-			base.x + sin(_anim_time * sp + ph) * amp.x,
-			base.y + cos(_anim_time * sp * 0.8 + ph) * amp.y
-		)
-		var world_pos := natural_pos + disp
+		var nat := Vector2(base.x + sin(_anim_time * sp + ph) * amp.x, base.y + cos(_anim_time * sp * 0.8 + ph) * amp.y)
+		var world_p := nat + disp
 		if not modal_open:
-			var to_particle := world_pos - _mouse_pos
-			var dist := to_particle.length()
-			if dist > 0.5 and dist < 68.0:
-				var strength := (1.0 - dist / 68.0)
-				var dir := to_particle / dist
-				var swirl := Vector2(-dir.y, dir.x) * 0.42
-				vel += (dir + swirl) * (155.0 * strength * delta)
+			var to_p := world_p - _mouse_pos
+			var dist := to_p.length()
+			if dist > 0.5 and dist < 64.0:
+				var str_f := 1.0 - dist / 64.0
+				var dir := to_p / dist
+				var swirl := Vector2(-dir.y, dir.x) * 0.45
+				vel += (dir + swirl) * (150.0 * str_f * delta)
 
 		vel = vel.lerp(-disp * 3.4, clampf(delta * 4.2, 0.0, 1.0))
-		disp = (disp + vel * delta).limit_length(38.0)
-		ff["disp"] = disp
-		ff["vel"] = vel
+		disp = (disp + vel * delta).limit_length(34.0)
+		dm["disp"] = disp
+		dm["vel"] = vel
 
-	# 2. Santelmos sobre o espelho d'água: flutuam, reagem ao hover e soltam faíscas
-	var near_any_santelmo := false
-	_spark_emit_accum += delta
-	for st in _santelmos:
-		var home: Vector2 = st["home"]
-		var ph: float = float(st["phase"])
-		var nudge: Vector2 = st["nudge"]
-		var hover: float = float(st["hover"])
-		var flare: float = maxf(0.0, float(st["flare"]) - delta * 1.9)
-
-		var orbit := Vector2(
-			sin(_anim_time * 0.92 + ph) * 9.0,
-			cos(_anim_time * 1.35 + ph * 1.3) * 4.5
-		)
-		var cur_pos := home + orbit + nudge
-		var d_mouse := (cur_pos - _mouse_pos).length()
-		if not modal_open and d_mouse < 44.0:
-			near_any_santelmo = true
-			hover = minf(1.0, hover + delta * 5.0)
-			if d_mouse > 1.0:
-				var away := (cur_pos - _mouse_pos) / d_mouse
-				nudge = (nudge + away * delta * 34.0).limit_length(16.0)
-			if _spark_emit_accum >= 0.09:
-				_spawn_spark(cur_pos + Vector2(0.0, -4.0), 1)
-		else:
-			hover = maxf(0.0, hover - delta * 3.2)
-
-		nudge = nudge.lerp(Vector2.ZERO, clampf(delta * 2.2, 0.0, 1.0))
-		st["nudge"] = nudge
-		st["pos"] = home + orbit + nudge
-		st["hover"] = hover
-		st["flare"] = flare
-
-	if _spark_emit_accum >= 0.09:
-		_spark_emit_accum = 0.0
-
-	# 3. Olhos espiando na mata: piscam e se escondem rápido se o cursor chegar perto
-	for ey in _forest_eyes:
-		var hide_cd: float = maxf(0.0, float(ey["hide_cd"]) - delta)
-		var scared: float = float(ey["scared"])
-		var base_ep: Vector2 = ey["pos"]
-		var ep: Vector2 = base_ep - _parallax_norm * 3.0
-		if not modal_open and hide_cd <= 0.0 and ep.distance_to(_mouse_pos) < 54.0:
-			hide_cd = 4.2
-			scared = 1.0
-		else:
-			scared = maxf(0.0, scared - delta * 3.5)
-		ey["hide_cd"] = hide_cd
-		ey["scared"] = scared
-
-	# 4. Ondas concêntricas na superfície da lagoa
-	for i in range(_water_ripples.size() - 1, -1, -1):
-		var rp: Dictionary = _water_ripples[i]
-		rp["age"] = float(rp["age"]) + delta
-		if float(rp["age"]) >= float(rp["duration"]):
-			_water_ripples.remove_at(i)
-
-	# 5. Faíscas pixeladas ascendentes
-	for i in range(_spark_bursts.size() - 1, -1, -1):
-		var spk: Dictionary = _spark_bursts[i]
-		var spk_pos: Vector2 = spk["pos"]
-		var spk_vel: Vector2 = spk["vel"]
-		spk["age"] = float(spk["age"]) + delta
-		spk["pos"] = spk_pos + spk_vel * delta
-		if float(spk["age"]) >= float(spk["life"]):
-			_spark_bursts.remove_at(i)
-
-	# Feedback discreto de cursor quando estiver sobre a lagoa ou um Santelmo
-	var over_menu: bool = menu_container != null and menu_container.get_global_rect().has_point(_mouse_pos)
-	_hovering_interactive = (not modal_open) and (not over_menu) and (near_any_santelmo or _is_point_in_lagoon(_mouse_pos))
+	# Hover discreto na Torre da Cruz Luminosa
+	var over_menu := menu_container != null and menu_container.get_global_rect().has_point(_mouse_pos)
+	if modal_open or over_menu:
+		_hovered_target = ""
+		_hovering_interactive = false
+	else:
+		_hovered_target = _hit_test_cover_target(_mouse_pos - cover_shift)
+		_hovering_interactive = not _hovered_target.is_empty()
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _hovering_interactive else Control.CURSOR_ARROW
 
 
-func _is_point_in_lagoon(pt: Vector2) -> bool:
-	if HUWAG_BODY_RECT.has_point(pt):
-		return false
-	return Geometry2D.is_point_in_polygon(pt, _lagoon_water_poly)
+func _hit_test_cover_target(pt_base: Vector2) -> String:
+	if TOWER_CROSS_RECT.has_point(pt_base):
+		return "cross"
+	return ""
 
 
-func _find_santelmo_near(pt: Vector2, radius: float = 26.0) -> int:
-	for idx in range(_santelmos.size()):
-		var spos: Vector2 = _santelmos[idx]["pos"]
-		if spos.distance_to(pt) <= radius:
-			return idx
-	return -1
+func trigger_cover_interaction_at(click_pos: Vector2) -> String:
+	if menu_container != null and menu_container.get_global_rect().has_point(click_pos):
+		return ""
+	var target := _hit_test_cover_target(click_pos - _get_snapped_cover_shift())
+	if target.is_empty():
+		return ""
 
-
-func _spawn_spark(origin: Vector2, count: int) -> void:
-	for i in range(count):
-		var angle := -PI * 0.5 + randf_range(-0.85, 0.85)
-		var spd := randf_range(14.0, 34.0)
-		_spark_bursts.append({
-			"pos": origin + Vector2(randf_range(-3.0, 3.0), randf_range(-2.0, 2.0)),
-			"vel": Vector2(cos(angle) * spd, sin(angle) * spd - 10.0),
-			"age": 0.0,
-			"life": randf_range(0.35, 0.75),
-			"warm": i % 3 != 0,
+	var flash_scale := 0.35 if GameState.setting_flash_reduction else 1.0
+	_wind_gust = 1.0
+	_cross_pulse = 0.72 * flash_scale if _cover_period != "morning" else 0.38 * flash_scale
+	if _cover_corrupted:
+		_psyche_pulse = 0.40 * flash_scale
+	if _cover_period != "night" and _cover_act < 3 and _birds.size() < 7:
+		_birds.append({
+			"x": -14.0,
+			"y": randf_range(34.0, 108.0),
+			"vx": randf_range(18.0, 26.0),
+			"phase": randf_range(0.0, TAU),
+			"bob_amp": 3.0,
 		})
+	_play_sfx_subtle("eye_open" if _cover_period == "night" else "ui_move", -15.5, 0.92)
+	return target
 
 
-func trigger_lagoon_interaction_at(click_pos: Vector2) -> bool:
-	var hit_santelmo := _find_santelmo_near(click_pos, 28.0)
-	var in_water := _is_point_in_lagoon(click_pos)
-	if hit_santelmo == -1 and not in_water:
-		return false
+func _draw_horizontal_behind_landmarks(y_val: float, x0: float, x1: float, height_px: float, col: Color) -> void:
+	# Recorta horizontalmente para nuvens passarem atrás da Torre da Cruz e da torre da Igreja
+	var cut_rects: Array[Vector2] = []
+	if y_val >= 34.0:
+		cut_rects.append(Vector2(394.0, 490.0))
+	if y_val >= 136.0:
+		cut_rects.append(Vector2(348.0, 392.0))
 
-	var ripple_origin: Vector2 = click_pos
-	if hit_santelmo != -1:
-		var st: Dictionary = _santelmos[hit_santelmo]
-		st["flare"] = 1.0
-		var spos: Vector2 = st["pos"]
-		_spawn_spark(spos, 8)
-		ripple_origin = Vector2(spos.x, clampf(spos.y + 20.0, 208.0, 344.0))
-		_play_sfx_subtle("fire_douse", -15.0, 1.08)
+	var segs: Array[Vector2] = [Vector2(x0, x1)]
+	for hole in cut_rects:
+		var next_segs: Array[Vector2] = []
+		for seg in segs:
+			if hole.y <= seg.x or hole.x >= seg.y:
+				next_segs.append(seg)
+			else:
+				if seg.x < hole.x:
+					next_segs.append(Vector2(seg.x, hole.x))
+				if seg.y > hole.y:
+					next_segs.append(Vector2(hole.y, seg.y))
+		segs = next_segs
 
-	if _water_ripples.size() >= 6:
-		_water_ripples.pop_front()
-	_water_ripples.append({
-		"pos": ripple_origin,
-		"age": 0.0,
-		"duration": 1.45,
-		"max_rx": 46.0 if hit_santelmo == -1 else 56.0,
-	})
+	for seg in segs:
+		var w_seg := seg.y - seg.x
+		if w_seg >= 6.0:
+			exterior_fx.draw_rect(Rect2(seg.x, y_val, w_seg, height_px), col)
 
-	_shader_ripple_uv = (ripple_origin / VIEWPORT_BASE).clamp(Vector2.ZERO, Vector2.ONE)
-	_shader_ripple_age = 0.0
-	_reflection_pulse = 0.45 if GameState.setting_flash_reduction else 1.0
-	_sync_cover_visual_uniforms()
 
-	_play_sfx_subtle("water_splash", -13.5, randf_range(0.92, 1.08))
-	if GameState.setting_vhs_effects and _cover_act < 3:
-		_play_sfx_subtle("eye_open", -18.5, 0.88)
-	return true
+func _draw_exterior_fx() -> void:
+	if exterior_fx == null:
+		return
+
+	# 1. Estrelas cintilantes e estrela cadente (Noite)
+	if _cover_period == "night":
+		var star_col_base := Color(0.86, 0.90, 0.98) if _cover_act < 3 else Color(0.76, 0.78, 0.82)
+		for st in _stars:
+			var tw := 0.25 + 0.72 * (0.5 + 0.5 * sin(_anim_time * float(st["speed"]) + float(st["phase"])))
+			var sp: Vector2 = st["pos"]
+			exterior_fx.draw_rect(Rect2(sp, Vector2(1.0, 1.0)), Color(star_col_base.r, star_col_base.g, star_col_base.b, tw * 0.85))
+			if int(roundf(float(st["speed"]) * 10.0)) % 3 == 0:
+				exterior_fx.draw_rect(Rect2(sp + Vector2(1.0, 0.0), Vector2(1.0, 1.0)), Color(star_col_base.r, star_col_base.g, star_col_base.b, tw * 0.42))
+
+		if not _shooting_star.is_empty():
+			var t_ss: float = clampf(float(_shooting_star["age"]) / float(_shooting_star["dur"]), 0.0, 1.0)
+			var fade_ss := sin(t_ss * PI)
+			var head: Vector2 = (_shooting_star["pos"] as Vector2).round()
+			exterior_fx.draw_rect(Rect2(head, Vector2(2.0, 2.0)), Color(0.96, 0.98, 1.0, fade_ss * 0.92))
+			exterior_fx.draw_rect(Rect2(head - Vector2(4.0, 2.0), Vector2(4.0, 1.0)), Color(0.76, 0.86, 1.0, fade_ss * 0.58))
+			exterior_fx.draw_rect(Rect2(head - Vector2(8.0, 4.0), Vector2(4.0, 1.0)), Color(0.62, 0.76, 0.96, fade_ss * 0.30))
+
+	# 2. Nuvens pixel art deslizando atrás da Torre da Cruz Luminosa
+	var cloud_col: Color
+	if _cover_act >= 3:
+		cloud_col = Color(0.66, 0.68, 0.72, 0.28)
+	elif _cover_period == "afternoon":
+		cloud_col = Color(0.98, 0.76, 0.54, 0.34)
+	elif _cover_period == "night":
+		cloud_col = Color(0.24, 0.32, 0.48, 0.22)
+	else:
+		cloud_col = Color(0.94, 0.99, 1.0, 0.44)
+
+	for cl in _clouds:
+		var cx := roundf(float(cl["x"]))
+		var cy := roundf(float(cl["y"]))
+		var cw := float(int(cl["w"]))
+		var x0 := maxf(cx, 0.0)
+		var x1 := minf(cx + cw, WINDOW_BASE_SIZE.x)
+		if x1 - x0 < 8.0:
+			continue
+		_draw_horizontal_behind_landmarks(cy, x0 + 3.0, x1 - 3.0, 2.0, cloud_col)
+		_draw_horizontal_behind_landmarks(cy + 2.0, x0, x1, 3.0, Color(cloud_col.r, cloud_col.g, cloud_col.b, cloud_col.a * 0.78))
+
+	# 3. Brilho vivo da Cruz Luminosa de Agdangan (coroa superior + cruz vertical na torre)
+	_draw_luminous_cross_fx()
+
+	# 4. Bruma/cinzas discretas APENAS no Ato 2 Dose Alta (zero fumaça nos períodos normais)
+	if _cover_corrupted:
+		_draw_distant_smoke(SMOKE_ORIGIN)
+
+	# 5. Cintilação dos postes/sari-sari à noite e vaga-lumes nas palmeiras/jardim
+	if _cover_period == "night" and _cover_act < 3:
+		for vl in _village_lights:
+			var lp: Vector2 = vl["pos"]
+			var flick := 0.58 + 0.38 * sin(_anim_time * 3.0 + float(vl["phase"]))
+			exterior_fx.draw_circle(lp, 5.0, Color(1.0, 0.78, 0.36, flick * 0.14))
+			exterior_fx.draw_rect(Rect2(lp - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), Color(1.0, 0.86, 0.48, flick * 0.78))
+
+		for ff in _exterior_fireflies:
+			var base: Vector2 = ff["base"]
+			var amp: Vector2 = ff["amp"]
+			var sp: float = float(ff["speed"])
+			var ph: float = float(ff["phase"])
+			var fpos := Vector2(
+				clampf(roundf(base.x + sin(_anim_time * sp + ph) * amp.x), 8.0, 630.0),
+				clampf(roundf(base.y + cos(_anim_time * sp * 0.9 + ph) * amp.y), 130.0, 282.0)
+			)
+			var fglow := clampf(0.28 + 0.65 * sin(_anim_time * 2.8 + ph), 0.08, 0.92)
+			var fcol := Color(0.86, 0.96, 0.48, fglow) if not _cover_corrupted else Color(0.76, 0.68, 0.98, fglow)
+			exterior_fx.draw_rect(Rect2(fpos, Vector2(2.0, 2.0)), fcol)
+
+	# 6. Pássaros pixel art no céu (Dia e Tarde, passando atrás da torre)
+	if _cover_period != "night" and _cover_act < 3:
+		var bird_col := Color(0.24, 0.16, 0.24, 0.80) if _cover_period == "afternoon" else Color(0.16, 0.26, 0.38, 0.78)
+		for bd in _birds:
+			var bx := roundf(float(bd["x"]))
+			if bx < 4.0 or bx > WINDOW_BASE_SIZE.x - 4.0:
+				continue
+			var by := roundf(float(bd["y"]) + sin(_anim_time * 2.6 + float(bd["phase"])) * float(bd["bob_amp"]))
+			if by >= 34.0 and bx >= 394.0 and bx <= 490.0:
+				continue
+			var flap := sin(_anim_time * 8.5 + float(bd["phase"])) > 0.0
+			exterior_fx.draw_rect(Rect2(bx, by, 2.0, 1.0), bird_col)
+			if flap:
+				exterior_fx.draw_rect(Rect2(bx - 2.0, by - 1.0, 2.0, 1.0), bird_col)
+				exterior_fx.draw_rect(Rect2(bx + 2.0, by - 1.0, 2.0, 1.0), bird_col)
+			else:
+				exterior_fx.draw_rect(Rect2(bx - 2.0, by + 1.0, 2.0, 1.0), bird_col)
+				exterior_fx.draw_rect(Rect2(bx + 2.0, by + 1.0, 2.0, 1.0), bird_col)
+
+	# 7. Folhas ao vento (Dia e Tarde)
+	if _cover_period != "night":
+		var leaf_col := Color(0.28, 0.50, 0.24, 0.76) if _cover_period == "morning" else Color(0.56, 0.38, 0.24, 0.76)
+		if _cover_act >= 3:
+			leaf_col = Color(0.54, 0.56, 0.60, 0.65)
+		for lf in _wind_leaves:
+			var lx := roundf(float(lf["x"]))
+			if lx < 4.0 or lx > WINDOW_BASE_SIZE.x - 4.0:
+				continue
+			var ly := roundf(float(lf["y"]) + sin(_anim_time * 3.8 + float(lf["phase"])) * 4.0)
+			exterior_fx.draw_rect(Rect2(lx, ly, 2.0, 1.0), leaf_col)
+
+
+func _draw_luminous_cross_fx() -> void:
+	if _cover_act >= 3:
+		return
+	var flash_scale := 0.35 if GameState.setting_flash_reduction else 1.0
+	var base_strength := 0.12 if _cover_period == "morning" else (0.42 if _cover_period == "afternoon" else 0.85)
+	var pulse := (0.85 + 0.15 * sin(_anim_time * 2.1)) * base_strength + _cross_pulse * 0.75 * flash_scale
+	if pulse <= 0.10:
+		return
+
+	var c_snap := CROSS_CENTER.round()
+	var s_snap := SHAFT_CROSS_CENTER.round()
+	var glow_col := Color(1.0, 0.94, 0.68, clampf(pulse * 0.18, 0.0, 0.30))
+	if _cover_corrupted:
+		glow_col = Color(0.84, 0.76, 1.0, clampf(pulse * 0.22, 0.0, 0.32))
+
+	if _cover_period != "morning" or _cross_pulse > 0.05:
+		exterior_fx.draw_circle(c_snap, 22.0 + _cross_pulse * 10.0, Color(glow_col.r, glow_col.g, glow_col.b, glow_col.a * 0.42))
+		exterior_fx.draw_circle(c_snap, 12.0 + _cross_pulse * 5.0, glow_col)
+		if _cover_period == "night":
+			exterior_fx.draw_circle(s_snap, 26.0 + _cross_pulse * 8.0, Color(glow_col.r, glow_col.g, glow_col.b, glow_col.a * 0.35))
+			var beam_alpha := clampf(pulse * 0.09, 0.0, 0.16)
+			exterior_fx.draw_rect(Rect2(c_snap.x - 3.0, 0.0, 6.0, maxf(0.0, c_snap.y - 14.0)), Color(glow_col.r, glow_col.g, glow_col.b, beam_alpha))
+
+
+func _draw_distant_smoke(origin: Vector2) -> void:
+	if not _cover_corrupted:
+		return
+	var o_snap := origin.round()
+	var col_light := Color(0.56, 0.48, 0.74, 0.45)
+	for sw in _smoke_wisps:
+		var t_w: float = float(sw["t"])
+		var ph: float = float(sw["phase"])
+		var wy := o_snap.y - 6.0 - t_w * 42.0
+		var wx := o_snap.x + float(sw["drift_x"]) * t_w + sin(_anim_time * 1.4 + ph + t_w * 3.2) * 10.0
+		var p_snap := Vector2(
+			clampf(roundf(wx), 40.0, WINDOW_BASE_SIZE.x - 40.0),
+			clampf(roundf(wy), 140.0, 270.0)
+		)
+		var fade_w := sin(clampf(t_w, 0.0, 1.0) * PI)
+		if fade_w < 0.15:
+			continue
+		var w_size := Vector2(4.0, 2.0) if (bool(sw["wide"]) and t_w < 0.62) else Vector2(2.0, 2.0)
+		exterior_fx.draw_rect(Rect2(p_snap, w_size), Color(col_light.r, col_light.g, col_light.b, col_light.a * fade_w))
 
 
 func _draw_ambient_fx() -> void:
 	if ambient_fx == null:
 		return
 
-	var px_shift := (_parallax_norm * Vector2(-5.5, -3.2)).round()
+	var cover_shift := _get_snapped_cover_shift()
 
-	# 1. Anéis concêntricos pixelados na água (perspectiva 3/4 da lagoa)
-	for rp in _water_ripples:
-		var t: float = clampf(float(rp["age"]) / float(rp["duration"]), 0.0, 1.0)
-		var fade := (1.0 - t) * (1.0 - t)
-		var center: Vector2 = (rp["pos"] as Vector2 + px_shift * 0.85).round()
-		var rx: float = lerpf(5.0, float(rp["max_rx"]), ease(t, 0.45))
-		var ry: float = rx * 0.36
-		var ring_col := Color(0.46, 0.86, 0.96, 0.56 * fade)
-		if _cover_act >= 3:
-			ring_col = Color(0.72, 0.76, 0.82, 0.42 * fade)
-		elif _reflection_pulse > 0.25:
-			ring_col = ring_col.lerp(Color(0.98, 0.64, 0.30, 0.62 * fade), 0.45)
-		_draw_pixel_ellipse(center, rx, ry, ring_col, 24)
-		if rx > 14.0:
-			_draw_pixel_ellipse(center, rx * 0.58, ry * 0.58, Color(ring_col.r, ring_col.g, ring_col.b, ring_col.a * 0.55), 18)
+	# 1. Degradê suave nas extremidades superior e inferior para leitura limpa do título e da barra minimalista
+	var top_col := Color(0.04, 0.09, 0.18, 0.22) if _cover_period == "morning" else (Color(0.14, 0.07, 0.12, 0.22) if _cover_period == "afternoon" else Color(0.02, 0.03, 0.08, 0.18))
+	var top_zero := Color(top_col.r, top_col.g, top_col.b, 0.0)
+	ambient_fx.draw_polygon(
+		PackedVector2Array([Vector2(0.0, 0.0), Vector2(640.0, 0.0), Vector2(640.0, 84.0), Vector2(0.0, 84.0)]),
+		PackedColorArray([top_col, top_col, top_zero, top_zero])
+	)
+	var bot_col := Color(0.02, 0.03, 0.06, 0.26)
+	var bot_zero := Color(bot_col.r, bot_col.g, bot_col.b, 0.0)
+	ambient_fx.draw_polygon(
+		PackedVector2Array([Vector2(0.0, 286.0), Vector2(640.0, 286.0), Vector2(640.0, 360.0), Vector2(0.0, 360.0)]),
+		PackedColorArray([bot_zero, bot_zero, bot_col, bot_col])
+	)
 
-	# 2. Vislumbre psicológico sutil no espelho d'água ao clicar na lagoa
-	if _reflection_pulse > 0.02:
-		var p_alpha: float = _reflection_pulse * (0.38 if GameState.setting_flash_reduction else 0.72)
-		var refl_center: Vector2 = (HUWAG_REFLECTION_POS + px_shift * 0.82).round()
-		var wobble: float = roundf(sin(_anim_time * 18.0) * (1.0 if GameState.setting_vhs_effects else 0.0))
-
-		if _cover_act >= 3:
-			# Ato 3: reflexo cru e silencioso na água parada
-			var stark_col := Color(0.84, 0.88, 0.94, p_alpha * 0.38)
-			ambient_fx.draw_rect(Rect2(refl_center + Vector2(-7.0, -10.0), Vector2(14.0, 22.0)), Color(0.72, 0.76, 0.82, p_alpha * 0.14))
-			ambient_fx.draw_rect(Rect2(refl_center + Vector2(-4.0, -4.0), Vector2(2.0, 2.0)), stark_col)
-			ambient_fx.draw_rect(Rect2(refl_center + Vector2(2.0, -4.0), Vector2(2.0, 2.0)), stark_col)
-		else:
-			# Atos 1–2: brilho fugaz no reflexo de Huwag sob o píer + olhos âmbar submersos da Guardiã no centro da lagoa
-			var glint_col := Color(0.98, 0.56, 0.26, p_alpha * 0.62)
-			ambient_fx.draw_rect(Rect2(refl_center + Vector2(-5.0 + wobble, -6.0), Vector2(2.0, 2.0)), glint_col)
-			ambient_fx.draw_rect(Rect2(refl_center + Vector2(3.0 + wobble, -6.0), Vector2(2.0, 2.0)), glint_col)
-			ambient_fx.draw_circle(refl_center, 11.0, Color(0.88, 0.34, 0.28, p_alpha * 0.12))
-
-			var deep_center := (GUARDIAN_DEEP_POS + px_shift * 0.85).round()
-			var guard_col := Color(0.96, 0.74, 0.34, p_alpha * 0.52)
-			ambient_fx.draw_circle(deep_center, 9.0, Color(0.24, 0.76, 0.88, p_alpha * 0.14))
-			ambient_fx.draw_rect(Rect2(deep_center + Vector2(-5.0, 0.0), Vector2(2.0, 2.0)), guard_col)
-			ambient_fx.draw_rect(Rect2(deep_center + Vector2(3.0, 0.0), Vector2(2.0, 2.0)), guard_col)
-
-	# 3. Santelmos (espíritos de fogo do jogo) + reflexo espelhado na água
-	if SANTELMO_TEX != null:
-		var tex_sz := SANTELMO_TEX.get_size()
-		for st in _santelmos:
-			var spos := ((st["pos"] as Vector2) + px_shift * 0.95).round()
-			var ph: float = float(st["phase"])
-			var hover: float = float(st["hover"])
-			var flare: float = float(st["flare"])
-			var pulse := 0.78 + 0.22 * sin(_anim_time * 5.2 + ph)
-			var scale_f := 0.62 + hover * 0.14 + flare * 0.22
-
-			# Reflexo invertido na água logo abaixo
-			var refl_pos: Vector2 = Vector2(spos.x + roundf(sin(_anim_time * 3.4 + ph) * 1.5), clampf(spos.y + 22.0, 208.0, 344.0))
-			var refl_size := (tex_sz * Vector2(scale_f * 0.85, scale_f * 0.52)).round()
-			ambient_fx.draw_circle(refl_pos, 7.0 + flare * 5.0, Color(0.98, 0.58, 0.22, (0.14 + flare * 0.16) * pulse))
-			ambient_fx.draw_texture_rect(
-				SANTELMO_TEX,
-				Rect2((refl_pos - refl_size * 0.5).round(), Vector2(refl_size.x, -refl_size.y)),
-				false,
-				Color(0.88, 0.66, 0.42, (0.30 + hover * 0.14) * pulse)
-			)
-
-			# Halo sutil + sprite crisp do Santelmo
-			var draw_sz := (tex_sz * scale_f).round()
-			ambient_fx.draw_circle(spos, 8.5 + hover * 3.5 + flare * 6.0, Color(1.0, 0.58, 0.20, (0.16 + hover * 0.10 + flare * 0.18) * pulse))
-			ambient_fx.draw_texture_rect(
-				SANTELMO_TEX,
-				Rect2((spos - draw_sz * 0.5).round(), draw_sz),
-				false,
-				Color(1.0, 0.96, 0.90, clampf(0.88 + hover * 0.12, 0.0, 1.0))
-			)
-
-	# 4. Vaga-lumes / brasas (ou cinzas frias no Ato 3)
-	for ff in _fireflies:
-		var base: Vector2 = ff["base"]
-		var amp: Vector2 = ff["amp"]
-		var sp: float = float(ff["speed"])
-		var ph: float = float(ff["phase"])
-		var disp: Vector2 = ff["disp"]
-		var depth: float = float(ff["depth"])
+	# 2. Motas atmosféricas interativas (douradas à Tarde, frias à Noite, cinzas no Ato 3)
+	for dm in _dust_motes:
+		var base: Vector2 = dm["base"]
+		var amp: Vector2 = dm["amp"]
+		var sp: float = float(dm["speed"])
+		var ph: float = float(dm["phase"])
+		var disp: Vector2 = dm["disp"]
+		var depth: float = float(dm["depth"])
 		var pos := (Vector2(
 			base.x + sin(_anim_time * sp + ph) * amp.x,
 			base.y + cos(_anim_time * sp * 0.8 + ph) * amp.y
-		) + disp + px_shift * depth).round()
+		) + disp + cover_shift * depth).round()
 
-		var glow := clampf(0.35 + 0.55 * sin(_anim_time * 2.2 + ph * 1.7), 0.12, 0.94)
+		var glow := clampf(0.28 + 0.56 * sin(_anim_time * 1.9 + ph * 1.5), 0.12, 0.88)
 		var col: Color
-		if bool(ff.get("is_ash", false)):
+		if bool(dm.get("is_ash", false)):
 			col = Color(0.74, 0.78, 0.84, glow * 0.42)
-		elif bool(ff["is_ember"]):
-			col = Color(1.0, 0.62, 0.24, glow * 0.72)
+		elif _cover_corrupted:
+			col = Color(0.76, 0.72, 0.98, glow * 0.56)
+		elif _cover_period == "afternoon":
+			col = Color(1.0, 0.82, 0.42, glow * 0.70)
+		elif _cover_period == "night":
+			col = Color(0.68, 0.84, 0.98, glow * 0.50)
 		else:
-			col = Color(0.62, 0.94, 0.88, glow * 0.66)
-
-		if not bool(ff.get("is_ash", false)):
-			ambient_fx.draw_rect(Rect2(pos - Vector2(1.0, 1.0), Vector2(4.0, 4.0)), Color(col.r, col.g, col.b, glow * 0.14))
+			col = Color(0.92, 0.98, 1.0, glow * 0.56)
 		ambient_fx.draw_rect(Rect2(pos, Vector2(2.0, 2.0)), col)
 
-	# 5. Faíscas emitidas pelos Santelmos ao interagir
-	for spk in _spark_bursts:
-		var t_s: float = clampf(1.0 - float(spk["age"]) / float(spk["life"]), 0.0, 1.0)
-		var spos_s := ((spk["pos"] as Vector2) + px_shift).round()
-		var scol := Color(1.0, 0.78, 0.34, t_s * 0.9) if bool(spk["warm"]) else Color(0.48, 0.90, 0.98, t_s * 0.85)
-		ambient_fx.draw_rect(Rect2(spos_s, Vector2(2.0, 2.0)), scol)
-
-	# 6. Olhos discretos escondidos na mata (piscam e se escondem ao aproximar o cursor)
-	for ey in _forest_eyes:
-		if float(ey["hide_cd"]) > 0.0 and float(ey["scared"]) <= 0.02:
-			continue
-		var cycle := fmod(_anim_time + float(ey["phase"]), 6.4)
-		if cycle > 3.6 and float(ey["scared"]) <= 0.02:
-			continue
-		var blink_close := (cycle > 1.8 and cycle < 1.95)
-		if blink_close and float(ey["scared"]) <= 0.02:
-			continue
-
-		var fade := sin(clampf(cycle / 3.6, 0.0, 1.0) * PI)
-		if float(ey["scared"]) > 0.02:
-			fade = float(ey["scared"])
-		var ep := ((ey["pos"] as Vector2) + px_shift * 0.55).round()
-		var sp_x: float = float(ey["spread"])
-		var eye_col := Color(0.94, 0.72, 0.44, 0.52 * fade) if _cover_corrupted else Color(0.80, 0.88, 0.96, 0.40 * fade)
-		var h_px: float = 1.0 if float(ey["scared"]) > 0.25 else 2.0
-		ambient_fx.draw_rect(Rect2(ep + Vector2(-roundf(sp_x * 0.5), 0.0), Vector2(2.0, h_px)), eye_col)
-		ambient_fx.draw_rect(Rect2(ep + Vector2(roundf(sp_x * 0.5), 0.0), Vector2(2.0, h_px)), eye_col)
-
-
-func _draw_pixel_ellipse(center: Vector2, rx: float, ry: float, col: Color, segments: int) -> void:
-	for i in range(segments):
-		if i % 3 == 2:
-			continue
-		var a0 := TAU * float(i) / float(segments)
-		var p := (center + Vector2(cos(a0) * rx, sin(a0) * ry)).round()
-		ambient_fx.draw_rect(Rect2(p, Vector2(2.0, 1.0)), col)
+	# 3. Cintilação sutil na Cruz ao passar o mouse sobre a Torre
+	if _hovered_target == "cross":
+		var hl_pos := (CROSS_CENTER + cover_shift + Vector2(-2.0, -24.0)).round()
+		var pulse_h := 0.40 + 0.25 * sin(_anim_time * 5.0)
+		ambient_fx.draw_rect(Rect2(hl_pos, Vector2(4.0, 2.0)), Color(1.0, 0.98, 0.82, pulse_h))
 
 
 func _sync_hand_cursor_position() -> void:
@@ -715,13 +907,56 @@ func _sync_hand_cursor_position() -> void:
 	if not modal_open:
 		var bob := 2.0 if int(fmod(_anim_time * 4.0, 2.0)) == 1 else 0.0
 		var pos := btn.global_position
-		hand_cursor.position = Vector2(pos.x + 2.0 + bob, pos.y + (btn.size.y - 12.0) * 0.5)
+		hand_cursor.position = Vector2(roundf(pos.x + bob), roundf(pos.y + (btn.size.y - 12.0) * 0.5))
+
+
+func _apply_harmonized_bar_style() -> void:
+	var bar_bg: Color
+	var bar_border: Color
+	var sep_col: Color
+	if _cover_act >= 3:
+		bar_bg = Color(0.09, 0.10, 0.11, 0.80)
+		bar_border = Color(0.72, 0.74, 0.78, 0.44)
+		sep_col = Color(0.80, 0.82, 0.86, 0.34)
+	elif _cover_corrupted:
+		bar_bg = Color(0.11, 0.06, 0.16, 0.80)
+		bar_border = Color(0.74, 0.60, 0.94, 0.50)
+		sep_col = Color(0.84, 0.74, 1.0, 0.38)
+	elif _cover_period == "afternoon":
+		bar_bg = Color(0.14, 0.08, 0.10, 0.74)
+		bar_border = Color(0.96, 0.74, 0.52, 0.45)
+		sep_col = Color(1.0, 0.84, 0.66, 0.34)
+	elif _cover_period == "night":
+		bar_bg = Color(0.04, 0.06, 0.13, 0.76)
+		bar_border = Color(0.68, 0.78, 0.96, 0.42)
+		sep_col = Color(0.82, 0.88, 1.0, 0.34)
+	else:
+		bar_bg = Color(0.06, 0.11, 0.19, 0.72)
+		bar_border = Color(0.76, 0.88, 0.98, 0.42)
+		sep_col = Color(0.84, 0.93, 1.0, 0.34)
+
+	if menu_container:
+		var bar_style := StyleBoxFlat.new()
+		bar_style.bg_color = bar_bg
+		bar_style.border_color = bar_border
+		bar_style.set_border_width_all(1)
+		bar_style.set_corner_radius_all(1)
+		bar_style.content_margin_left = 10.0
+		bar_style.content_margin_right = 10.0
+		bar_style.content_margin_top = 4.0
+		bar_style.content_margin_bottom = 4.0
+		menu_container.add_theme_stylebox_override("panel", bar_style)
+	if menu_vbox:
+		for child in menu_vbox.get_children():
+			if child.name.begins_with("Sep"):
+				var line := child.get_node_or_null("Line") as ColorRect
+				if line:
+					line.color = sep_col
 
 
 func _apply_omori_styles() -> void:
+	_apply_harmonized_bar_style()
 	var pal := HuwagUiTheme.get_palette("normal")
-	if menu_container:
-		menu_container.add_theme_stylebox_override("panel", HuwagUiTheme.make_omori_box_style(pal["bg"], pal["border"], 12, 10, 3))
 	if options_card:
 		options_card.add_theme_stylebox_override("panel", HuwagUiTheme.make_omori_box_style(pal["bg"], pal["border"], 5, 5, 3))
 	if credits_card:
@@ -767,7 +1002,6 @@ func _populate_credits_list() -> void:
 
 func _check_save_state() -> void:
 	var has_save: bool = GameState.has_any_save() if GameState.has_method("has_any_save") else GameState.has_save_file()
-	btn_continue.disabled = not has_save
 	btn_load_game.disabled = not has_save
 	if has_save:
 		var s: Dictionary = GameState.get_save_summary()
@@ -776,7 +1010,7 @@ func _check_save_state() -> void:
 		var hp := int(s.get("hp", 100))
 		save_summary_label.text = "Último registro: %s · %s (%d HP)" % [place, hhmm, hp]
 		_selected_index = 1
-		btn_continue.grab_focus()
+		btn_load_game.grab_focus()
 	else:
 		save_summary_label.text = ""
 		_selected_index = 0
@@ -784,10 +1018,13 @@ func _check_save_state() -> void:
 	_refresh_button_colors()
 
 	var state: Dictionary = _detect_saved_cover_state()
+	_cover_period = str(state.get("period", "morning"))
 	_cover_act = int(state.get("act", 1))
 	_cover_corrupted = bool(state.get("corrupted", false))
+	_apply_cover_period_texture()
 	_init_ambient_elements()
 	_sync_cover_visual_uniforms()
+	_sync_title_ambience()
 
 
 func _refresh_button_colors() -> void:
@@ -818,7 +1055,7 @@ func _input(event: InputEvent) -> void:
 			var local_pt := get_local_mouse_position()
 			if menu_container and menu_container.get_global_rect().has_point(local_pt):
 				return
-			if trigger_lagoon_interaction_at(local_pt):
+			if not trigger_cover_interaction_at(local_pt).is_empty():
 				_consume_input()
 
 
@@ -839,10 +1076,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_F11 or (event.keycode == KEY_ENTER and event.alt_pressed):
 			_consume_input()
 			GameState.toggle_fullscreen()
-		elif event.keycode in [KEY_UP, KEY_W]:
+		elif event.keycode in [KEY_UP, KEY_W, KEY_LEFT, KEY_A]:
 			_consume_input()
 			_move_focus(-1)
-		elif event.keycode in [KEY_DOWN, KEY_S]:
+		elif event.keycode in [KEY_DOWN, KEY_S, KEY_RIGHT, KEY_D]:
 			_consume_input()
 			_move_focus(1)
 		elif event.keycode in [KEY_E, KEY_Z, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
@@ -880,12 +1117,6 @@ func _on_new_game_pressed() -> void:
 	_play_sfx("ui_select")
 	GameState.reset_to_new_game()
 	_start_game_transition("res://scenes/levels/RoomHuwag.tscn", "initial")
-
-
-func _on_continue_pressed() -> void:
-	_play_sfx("ui_select")
-	if GameState.load_game():
-		_start_game_transition(GameState.current_scene_path, GameState.spawn_tag)
 
 
 func _on_load_game_pressed() -> void:
@@ -935,7 +1166,10 @@ func _on_options_pressed() -> void:
 func _close_options_modal() -> void:
 	_play_sfx("ui_back")
 	options_modal.visible = false
-	btn_options.grab_focus()
+	if _selected_index >= 0 and _selected_index < _buttons.size() and is_instance_valid(_buttons[_selected_index]) and not _buttons[_selected_index].disabled:
+		_buttons[_selected_index].grab_focus()
+	elif btn_new_game:
+		btn_new_game.grab_focus()
 
 
 func _on_credits_pressed() -> void:
