@@ -6,14 +6,18 @@
 #   - Arquivos *.import e *.uid permanecem versionados para preservar presets
 #     pixel-perfect (Nearest), tipografia e referências de cenas entre clones.
 
-# Godot 4: cache local e exportações
+# Godot 4: cache local e exportações (mantendo apenas build/windows/Huwag.exe via Git LFS)
 .godot/
 *.translation
 export/
 exports/
-build/
+build/*
+!build/windows/
+build/windows/*
+!build/windows/Huwag.exe
 builds/
 *.exe
+!build/windows/Huwag.exe
 *.pck
 *.apk
 *.aab

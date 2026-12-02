@@ -12,8 +12,10 @@ config_version=5
 
 config/name="Huwag"
 config/description="Reimplementação narrativa de Huwag"
+config/version="0.3.0"
 run/main_scene="res://scenes/menu/TitleScreen.tscn"
 config/features=PackedStringArray("4.7")
+config/icon="res://assets/ui/huwag_icon.png"
 
 [autoload]
 
