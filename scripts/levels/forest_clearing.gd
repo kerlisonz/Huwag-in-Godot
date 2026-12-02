@@ -43,6 +43,9 @@ var _santelmo_barrier_interact: Interactable = null
 var _santelmo_barrier_particles: CPUParticles2D = null
 var _santelmo_barrier_light: PointLight2D = null
 var _time_acc: float = 0.0
+var _guardian_irritation: int = 0
+var _observed_guardian: bool = false
+var _combat_minigame: GuardianCombatMinigame = null
 
 
 func _ready() -> void:
@@ -72,8 +75,15 @@ func _ready() -> void:
 			creature.interaction_requested.connect(_on_creature_interaction)
 		if creature.has_signal("boss_phase_dialogue_requested"):
 			creature.connect("boss_phase_dialogue_requested", _on_boss_phase_dialogue)
+		if creature.has_signal("boss_minigame_requested"):
+			creature.connect("boss_minigame_requested", _on_boss_minigame_requested)
 		if creature.has_signal("boss_defeated"):
 			creature.connect("boss_defeated", _on_boss_defeated)
+
+	_combat_minigame = GuardianCombatMinigame.new()
+	_combat_minigame.name = "GuardianCombatMinigame"
+	_combat_minigame.minigame_finished.connect(_on_combat_minigame_finished)
+	add_child(_combat_minigame)
 
 	var ato: int = int(GameState.get_var("Ato", 1))
 	if ato == 2 and not GameState.get_switch("017_Gatinho_encontrado"):
@@ -520,52 +530,36 @@ func _on_nest_interaction(_interactable: Interactable) -> void:
 			{
 				"speaker": "Huwag Matitiis",
 				"expression": "neutral",
-				"text": "Os ovos azuis brilham suavemente no ninho agora vazio da energia coletada."
+				"text": "Os ovos azuis brilham suavemente no ninho agora em paz sob a guarda da lagoa."
 			}
 		], Callable())
 		return
 
-	var pages: Array[Dictionary] = [
+	if creature and bool(creature.get("is_hostile")):
+		request_dialogue.emit([
+			{
+				"speaker": "Huwag Matitiis",
+				"expression": "angry",
+				"text": "A correnteza está violenta demais! Não dá para me aproximar do ninho enquanto a Guardiã estiver em fúria!"
+			}
+		], Callable())
+		return
+
+	# Tocar no ninho sem permissão da Guardiã enfurece ela imediatamente e inicia o combate
+	_guardian_irritation = 2
+	request_dialogue.emit([
+		{
+			"speaker": "Guardiã da Lagoa",
+			"text": "Mal minha mão roçou a borda do ninho, a superfície da Lagoa Azul explodiu em espuma turquesa!\n\"OUSASTE TOCAR OS OVOS SEM PEDIR PASSAGEM?! NENHUM LADRÃO DE CINZAS LEVARÁ A ÁGUA DESTA MONTANHA!\""
+		},
 		{
 			"speaker": "Huwag Matitiis",
-			"expression": "worried",
-			"text": "Há três ovos luminosos descansando sobre a vegetação da margem. Uma energia fresca emana deles... O que fazer?",
-			"choices": [
-				"Tocar e recolher uma gota de essência sem ferir a Guardiã",
-				"Tomar o ninho à força para si"
-			]
+			"expression": "scared",
+			"text": "Ela bloqueou a margem com uma onda furiosa! Preciso me preparar: desviar das rajadas e aparar o maremoto no tempo certo!"
 		}
-	]
-	request_dialogue.emit(pages, func(choice: int) -> void:
-		if choice == 0:
-			GameState.set_switch("003_Ovos_sem_derrotar", true)
-			GameState.set_switch("016_Magia_de_agua_obtida", true)
-			GameState.trigger_turn_afternoon()
-			request_dialogue.emit([
-				{
-					"speaker": "Huwag Matitiis",
-					"expression": "neutral",
-					"text": "Ao tocar suavemente em um dos ovos, uma gota fresca de energia cristalina envolveu minha mão.\n(Magia de Água obtida! Pressione Q ou K para apagar focos de calor)."
-				},
-				{
-					"speaker": "Huwag Matitiis",
-					"expression": "tired",
-					"text": "A tarde começou a cair sobre a floresta. Devo retornar ao Quartel BFP para reportar ao Capitão Reyes."
-				}
-			], Callable())
-		elif choice == 1:
-			GameState.set_switch("004_Ovos_e_derrotou", true)
-			GameState.set_switch("016_Magia_de_agua_obtida", true)
-			GameState.trigger_turn_afternoon()
-			if creature:
-				creature.call("take_damage", 100)
-			request_dialogue.emit([
-				{
-					"speaker": "Huwag Matitiis",
-					"expression": "worried",
-					"text": "A água agitou-se violentamente em resposta à ganância. A energia dos ovos se dispersou em minhas mãos antes que a calma retornasse."
-				}
-			], Callable())
+	], func(_c: int) -> void:
+		if creature and creature.has_method("start_boss_fight"):
+			creature.call("start_boss_fight")
 	)
 
 
@@ -601,14 +595,19 @@ func _on_creature_interaction() -> void:
 		], Callable())
 		return
 
+	var intro_text := (
+		"A Guardiã ergue as barbatanas tensas; a água ao redor ainda vibra de desconfiança pela conversa anterior.\nQual abordagem adotar?"
+		if _guardian_irritation > 0 else
+		"A criatura aquática ergue-se das águas serenas, velando o ninho com olhar grave e desconfiado.\nQual abordagem adotar?"
+	)
 	var pages: Array[Dictionary] = [
 		{
 			"speaker": "Huwag Matitiis",
 			"expression": "worried",
-			"text": "A criatura aquática ergue-se das águas serenas. Ela observa meus passos com calma solene.\nQual abordagem adotar?",
+			"text": intro_text,
 			"choices": [
-				"Conversar (Apresentar-se como bombeiro e buscar diálogo)",
-				"Observar (Analisar a postura protetora da criatura)",
+				"Conversar (Tentar persuadir a Guardiã com calma)",
+				"Observar (Analisar a postura dela e a lagoa antes de falar)",
 				"Atacar com o machado de bombeiro",
 				"Afastar-se"
 			]
@@ -616,44 +615,181 @@ func _on_creature_interaction() -> void:
 	]
 	request_dialogue.emit(pages, func(choice: int) -> void:
 		if choice == 0:
-			GameState.set_switch("003_Ovos_sem_derrotar", true)
-			GameState.set_switch("016_Magia_de_agua_obtida", true)
-			GameState.trigger_turn_afternoon()
-			request_dialogue.emit([
-				{
-					"speaker": "Guardiã da Lagoa",
-					"text": "\"Aquele que apaga o fogo destrutivo compreende o valor da água que preserva a vida. Leve a bênção da lagoa, jovem bombeiro.\""
-				},
-				{
-					"speaker": "Huwag Matitiis",
-					"expression": "uneasy_smile",
-					"text": "A criatura assentiu devagar, permitindo que eu colhesse uma amostra dos ovos sem violência.\n(Magia de Água obtida!). Já é fim de tarde, preciso voltar ao quartel."
-				}
-			], Callable())
+			_run_persuasion_stage_1()
 		elif choice == 1:
+			_observed_guardian = true
 			request_dialogue.emit([
 				{
 					"speaker": "Huwag Matitiis",
 					"expression": "neutral",
-					"text": "A criatura não tem intenção hostil. Seus olhos apenas velam pelo ninho de ovos azuis na margem úmida."
+					"text": "Observei com atenção: ela recolhe as barbatanas quando ouve o cheiro de fuligem e ferro, mas se acalma quando o vento sopra longe do ninho. Exigir ou tocar os ovos vai enfurecê-la na hora."
 				}
 			], Callable())
 		elif choice == 2:
+			_trigger_guardian_fury_combat(
+				"As águas da Lagoa Azul erguem-se em colunas turquesa e carmesim!\n\"Se trazes o ferro e a cinza ao santuário da montanha, provarás a fúria da correnteza!\""
+			)
+	)
+
+
+func _trigger_guardian_fury_combat(guardian_line: String) -> void:
+	_guardian_irritation = 2
+	request_dialogue.emit([
+		{
+			"speaker": "Guardiã da Lagoa",
+			"text": guardian_line
+		},
+		{
+			"speaker": "Huwag Matitiis",
+			"expression": "angry",
+			"text": "Firmei o cabo do machado BFP! Preciso desviar das rajadas de água e aparar o maremoto quando a barra aparecer!"
+		}
+	], func(_c: int) -> void:
+		if creature and creature.has_method("start_boss_fight"):
+			creature.call("start_boss_fight")
+	)
+
+
+func _apply_persuasion_misstep(warning_line: String, next_stage_cb: Callable) -> void:
+	_guardian_irritation += 1
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_sfx("boss_telegraph", -7.5, 0.94)
+	if _guardian_irritation >= 2:
+		_trigger_guardian_fury_combat(
+			"A superfície da lagoa ferve em ondas cortantes!\n\"Basta de desculpas humanas! Tua impaciência fede a fumaça e cobiça — defende-te!\""
+		)
+		return
+	request_dialogue.emit([
+		{
+			"speaker": "Guardiã da Lagoa",
+			"text": warning_line
+		}
+	], func(_c: int) -> void:
+		if next_stage_cb.is_valid():
+			next_stage_cb.call()
+	)
+
+
+func _run_persuasion_stage_1() -> void:
+	var prompt := (
+		"\"Cheiras a fumaça, cinza e ferro de machado. Por que um filho do fogo atravessou os Santelmos até o meu santuário?\""
+		if _guardian_irritation == 0 else
+		"\"Ainda sustentas esse olhar cansado na minha margem. Escolhe bem tua resposta agora: o que realmente buscas aqui?\""
+	)
+	var calm_opt := (
+		"Abaixar o machado e explicar que sou bombeiro tentando apagar o fogo da mata"
+		if not _observed_guardian else
+		"Afastar o machado do corpo e falar baixo: vim apagar o incêndio, não ferir a lagoa"
+	)
+	request_dialogue.emit([
+		{
+			"speaker": "Guardiã da Lagoa",
+			"text": prompt,
+			"choices": [
+				calm_opt,
+				"Dizer que o Capitão Reyes ordenou recolher a energia dos ovos logo",
+				"Exigir que ela saia da frente do ninho antes que a floresta queime",
+				"Afastar-se por enquanto"
+			]
+		}
+	], func(choice: int) -> void:
+		if choice == 0:
 			request_dialogue.emit([
 				{
 					"speaker": "Guardiã da Lagoa",
-					"text": "As águas da Lagoa Azul erguem-se em colunas turquesa e carmesim!\n\"Se trazes o ferro e a cinza ao santuário da montanha, provarás a fúria da correnteza!\""
-				},
-				{
-					"speaker": "Huwag Matitiis",
-					"expression": "angry",
-					"text": "Firmei o cabo do machado BFP. Preciso observar os anéis de aviso na água e esquivar (Z/L) antes de contra-atacar!"
+					"text": "As barbatanas baixam um palmo sobre a água.\n\"Um homem que combate o fogo... Mas mãos humanas costumam tomar tudo o que brilha quando baixamos a guarda.\""
 				}
-			], func(_c: int) -> void:
-				if creature and creature.has_method("start_boss_fight"):
-					creature.call("start_boss_fight")
+			], func(_c: int) -> void: _run_persuasion_stage_2())
+		elif choice == 1:
+			_apply_persuasion_misstep(
+				"A lagoa ondula com força contra a margem!\n\"Ordens humanas não valem nada diante destas águas! Se falas dos meus ovos como espólio, tua sorte está por um fio.\"",
+				Callable(self, "_run_persuasion_stage_2")
+			)
+		elif choice == 2:
+			_trigger_guardian_fury_combat(
+				"Uma coluna de água golpeia as pedras da margem!\n\"EXIGIR?! Ninguém dá ordens à Guardiã da Lagoa Azul!\""
 			)
 	)
+
+
+func _run_persuasion_stage_2() -> void:
+	request_dialogue.emit([
+		{
+			"speaker": "Guardiã da Lagoa",
+			"text": "\"Os três ovos azuis sustentam o frescor deste vale. Se eu te der uma gota de água espiritual, o que garante que não voltarás com ganância?\"",
+			"choices": [
+				"Prometer não tocar no ninho e aceitar apenas o que ela escolher compartilhar",
+				"Garantir que só preciso de um ovo pequeno e depois devolvo",
+				"Responder que se ela não ajudar, o fogo vai matar tudo de qualquer jeito",
+				"Afastar-se para acalmar os ânimos"
+			]
+		}
+	], func(choice: int) -> void:
+		if choice == 0:
+			request_dialogue.emit([
+				{
+					"speaker": "Guardiã da Lagoa",
+					"text": "Os olhos dourados dela suavizam sob a névoa fria.\n\"Não pediste posse, nem tocá-los sem licença... Restou apenas uma pergunta, bombeiro.\""
+				}
+			], func(_c: int) -> void: _run_persuasion_stage_3())
+		elif choice == 1:
+			_apply_persuasion_misstep(
+				"A Guardiã sibila e a água sobe até as tuas botas!\n\"'Um ovo pequeno'?! Cada um deles é uma vida inteira! Mais um passo em falso e a correnteza te arrastará!\"",
+				Callable(self, "_run_persuasion_stage_3")
+			)
+		elif choice == 2:
+			_apply_persuasion_misstep(
+				"A neblina escurece sobre o lago.\n\"Ameaças disfarçadas de aviso continuam sendo ameaças, humano. Mede tuas últimas palavras.\"",
+				Callable(self, "_run_persuasion_stage_3")
+			)
+	)
+
+
+func _run_persuasion_stage_3() -> void:
+	request_dialogue.emit([
+		{
+			"speaker": "Guardiã da Lagoa",
+			"text": "\"Olho nos teus olhos e vejo fumaça antiga, não só a da trilha. Quando levares esta água, vais usá-la para proteger Agdangan ou para tentar apagar a própria culpa?\"",
+			"choices": [
+				"Admitir o peso do passado e jurar usar a água para salvar quem ainda precisa de ajuda",
+				"Desviar o olhar e dizer que ela não sabe nada sobre o que aconteceu na fábrica",
+				"Falar que não devo explicações pessoais e só quero a magia agora",
+				"Recuar em silêncio (Afastar-se)"
+			]
+		}
+	], func(choice: int) -> void:
+		if choice == 0:
+			_complete_peaceful_persuasion()
+		elif choice == 1:
+			_apply_persuasion_misstep(
+				"As ondas estremecem com tristeza severa.\n\"Quem foge da própria verdade ainda carrega brasa nas mãos... Mas posso sentir que não vieste para destruir. Tenta responder com sinceridade.\"",
+				Callable(self, "_run_persuasion_stage_3")
+			)
+		elif choice == 2:
+			_trigger_guardian_fury_combat(
+				"O lago inteiro ruge em um turbilhão turquesa!\n\"Arrogância cega não receberá a bênção das águas! Se queres a força da lagoa, conquista-a sob a tempestade!\""
+			)
+	)
+
+
+func _complete_peaceful_persuasion() -> void:
+	_guardian_irritation = 0
+	GameState.set_switch("003_Ovos_sem_derrotar", true)
+	GameState.set_switch("016_Magia_de_agua_obtida", true)
+	GameState.trigger_turn_afternoon()
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_sfx("water_splash", -6.0, 1.15)
+	request_dialogue.emit([
+		{
+			"speaker": "Guardiã da Lagoa",
+			"text": "Uma gota cristalina ergue-se da lagoa e pousa suavemente na palma da tua mão.\n\"Aquele que reconhece a dor sem ceder à fúria compreende a água que preserva a vida. Leva a bênção de Agdangan, jovem bombeiro.\""
+		},
+		{
+			"speaker": "Huwag Matitiis",
+			"expression": "uneasy_smile",
+			"text": "A Guardiã inclinou a cabeça em paz, deixando o ninho intacto e selando a energia fria em minhas mãos.\n(Magia de Água obtida! Pressione Q ou K). Já é fim de tarde — preciso retornar ao Quartel BFP."
+		}
+	], Callable())
 
 
 func _on_boss_phase_dialogue(phase_id: String) -> void:
@@ -661,20 +797,40 @@ func _on_boss_phase_dialogue(phase_id: String) -> void:
 		request_dialogue.emit([
 			{
 				"speaker": "Guardiã da Lagoa",
-				"text": "O redemoinho da lagoa acelera!\n\"Por que golpeias a água que poderia apagar o incêndio dentro do teu próprio peito, bombeiro?!\""
+				"text": "O redemoinho da lagoa acelera e ergue uma muralha d'água!\n\"Por que golpeias a água que poderia apagar o incêndio dentro do teu próprio peito, bombeiro?! SEGURA A ONDA!\""
 			}
-		], Callable())
+		], func(_c: int) -> void:
+			if creature and creature.has_method("trigger_minigame_clash") and bool(creature.get("is_hostile")) and not bool(creature.get("is_defeated")):
+				creature.call("trigger_minigame_clash", "phase2_tidal_surge")
+		)
 	elif phase_id == "phase_3":
 		request_dialogue.emit([
 			{
 				"speaker": "Huwag Matitiis",
 				"expression": "worried",
-				"text": "As escamas dela brilham como sirenes sob a neblina... Mais alguns golpes certeiros e a tormenta da lagoa vai ceder!"
+				"text": "As escamas dela brilham como sirenes sob a tempestade... Ela vai lançar o turbilhão final — preciso aparar DUAS VEZES seguidas!"
 			}
-		], Callable())
+		], func(_c: int) -> void:
+			if creature and creature.has_method("trigger_minigame_clash") and bool(creature.get("is_hostile")) and not bool(creature.get("is_defeated")):
+				creature.call("trigger_minigame_clash", "phase3_maelstrom")
+		)
+
+
+func _on_boss_minigame_requested(context_id: String, phase: int) -> void:
+	if _combat_minigame != null and is_instance_valid(_combat_minigame):
+		_combat_minigame.start_parry_challenge(context_id, phase)
+
+
+func _on_combat_minigame_finished(success: bool, perfect: bool, context_id: String) -> void:
+	if creature != null and is_instance_valid(creature) and creature.has_method("resolve_minigame_outcome"):
+		creature.call("resolve_minigame_outcome", success, perfect, context_id)
 
 
 func _on_boss_defeated() -> void:
+	if _combat_minigame != null and is_instance_valid(_combat_minigame):
+		_combat_minigame.active = false
+		_combat_minigame.visible = false
+		_combat_minigame._set_global_lock(false)
 	GameState.set_switch("004_Ovos_e_derrotou", true)
 	GameState.set_switch("016_Magia_de_agua_obtida", true)
 	GameState.trigger_turn_afternoon()
@@ -685,7 +841,7 @@ func _on_boss_defeated() -> void:
 		},
 		{
 			"speaker": "Huwag Matitiis",
-			"expression": "tired",
+			"expression": "neutral",
 			"text": "A onda final impregnou meu machado e minhas mãos com a essência fria da lagoa.\n(Magia de Água obtida! O fim de tarde já tingiu o céu — preciso voltar ao Quartel BFP)."
 		}
 	], Callable())
@@ -719,7 +875,9 @@ func _setup_act2_cat_rescue() -> void:
 		cat_inter.monitoring = false
 		cat_inter.monitorable = false
 		if has_node("/root/AudioManager"):
-			get_node("/root/AudioManager").play_sfx("ui_select")
+			var am := get_node("/root/AudioManager")
+			am.play_sfx("ui_select")
+			am.play_sfx("cat_meow", -5.0, 1.28)
 		request_dialogue.emit([
 			{
 				"speaker": "Huwag Matitiis",

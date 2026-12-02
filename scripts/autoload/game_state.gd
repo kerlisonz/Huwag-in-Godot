@@ -80,6 +80,7 @@ var _clock_accum: float = 0.0
 var _last_emitted_period: String = "morning"
 var perception_mode: int = PerceptionMode.FILTERED_MORNING
 var dialogue_active: bool = false
+var combat_minigame_active: bool = false
 var dialogue_cooldown: float = 0.0
 var spawn_tag: String = "default"
 var current_scene_path: String = "res://scenes/levels/RoomHuwag.tscn"
@@ -301,6 +302,7 @@ func reset_to_new_game() -> void:
 	player_stamina = 100.0
 	player_max_stamina = 100.0
 	water_boss_defeated = false
+	combat_minigame_active = false
 	equipped_outfit = "casual"
 	day_number = 1
 	corrupted_mode = false
@@ -543,6 +545,8 @@ func update_task_progress(task_id: String, progress_val: int, title_text: String
 	var entry: Dictionary = active_tasks[task_id]
 	var target_v: int = maxi(1, int(entry.get("target", target_count)))
 	entry["progress"] = clampi(progress_val, 0, target_v)
+	if not title_text.is_empty():
+		entry["title"] = title_text
 	active_tasks[task_id] = entry
 	task_state_changed.emit(task_id, true, false)
 
@@ -618,7 +622,17 @@ func _sync_task_for_switch(key: String, value: bool) -> void:
 		"013_Missao_chave3_concluida":
 			complete_task("ato2_missao_3")
 		"014_Floresta_liberada":
-			start_task("ato2_resgate_floresta", "Purificar %d Santelmos e resgatar o gatinho" % FOREST_SANTELMO_REQUIRED, FOREST_SANTELMO_REQUIRED)
+			var santelmo_done := mini(get_defeated_forest_santelmo_count(), FOREST_SANTELMO_REQUIRED)
+			var forest_title := (
+				"Resgatar o gatinho na Clareira da Floresta"
+				if santelmo_done >= FOREST_SANTELMO_REQUIRED
+				else "Purificar %d Santelmos e resgatar o gatinho" % FOREST_SANTELMO_REQUIRED
+			)
+			start_task("ato2_resgate_floresta", forest_title, FOREST_SANTELMO_REQUIRED)
+			if santelmo_done > 0:
+				update_task_progress("ato2_resgate_floresta", santelmo_done, forest_title, FOREST_SANTELMO_REQUIRED)
+			if active_tasks.has("forest_santelmos"):
+				active_tasks.erase("forest_santelmos")
 		"018_Gatinho_devolvido":
 			complete_task("ato2_resgate_floresta")
 		"019_Ato2_concluido":
@@ -732,7 +746,17 @@ func mark_forest_santelmo_defeated(santelmo_id: String) -> void:
 		return
 	defeated_forest_santelmos[santelmo_id] = true
 	var count := get_defeated_forest_santelmo_count()
-	if count >= FOREST_SANTELMO_REQUIRED:
+	if is_task_active("ato2_resgate_floresta"):
+		var done_clamped := mini(count, FOREST_SANTELMO_REQUIRED)
+		var forest_title := (
+			"Resgatar o gatinho na Clareira da Floresta"
+			if done_clamped >= FOREST_SANTELMO_REQUIRED
+			else "Purificar %d Santelmos e resgatar o gatinho" % FOREST_SANTELMO_REQUIRED
+		)
+		update_task_progress("ato2_resgate_floresta", done_clamped, forest_title, FOREST_SANTELMO_REQUIRED)
+		if count >= FOREST_SANTELMO_REQUIRED:
+			complete_task("forest_santelmos")
+	elif count >= FOREST_SANTELMO_REQUIRED:
 		complete_task("forest_santelmos")
 	else:
 		update_task_progress("forest_santelmos", count, "Purificar %d Santelmos na Trilha da Floresta" % FOREST_SANTELMO_REQUIRED, FOREST_SANTELMO_REQUIRED)
@@ -761,6 +785,8 @@ func are_all_forest_santelmos_defeated() -> bool:
 func mark_all_forest_santelmos_defeated() -> void:
 	for i in range(1, FOREST_SANTELMO_TOTAL + 1):
 		defeated_forest_santelmos["Santelmo%d" % i] = true
+	if is_task_active("ato2_resgate_floresta"):
+		update_task_progress("ato2_resgate_floresta", FOREST_SANTELMO_REQUIRED, "Resgatar o gatinho na Clareira da Floresta", FOREST_SANTELMO_REQUIRED)
 	complete_task("forest_santelmos")
 
 ## Avança para o Ato 3 (Revelação sem filtro) após concluir o Ato 2 e descansar

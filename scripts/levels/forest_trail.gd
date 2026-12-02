@@ -497,19 +497,19 @@ func _spawn_expanded_forest_enemies() -> void:
 	if ysort_obstacles == null:
 		return
 	var extra_spawns := [
-		{"name": "Santelmo4", "pos": Vector2(310, 384), "mode": "patrol", "waypoints": [Vector2(240, 384), Vector2(390, 384)], "alpha": false},
-		{"name": "Santelmo5", "pos": Vector2(440, 280), "mode": "ambush", "waypoints": [], "alpha": false},
-		{"name": "Santelmo6", "pos": Vector2(680, 192), "mode": "patrol", "waypoints": [Vector2(580, 192), Vector2(780, 192)], "alpha": false},
-		{"name": "Santelmo7", "pos": Vector2(1120, 192), "mode": "patrol", "waypoints": [Vector2(1010, 192), Vector2(1240, 192)], "alpha": true},
-		{"name": "Santelmo8", "pos": Vector2(640, 576), "mode": "patrol", "waypoints": [Vector2(540, 576), Vector2(760, 576)], "alpha": false},
-		{"name": "Santelmo9", "pos": Vector2(960, 576), "mode": "ambush", "waypoints": [], "alpha": false},
-		{"name": "Santelmo10", "pos": Vector2(1220, 576), "mode": "patrol", "waypoints": [Vector2(1150, 576), Vector2(1310, 576)], "alpha": true},
-		{"name": "Santelmo11", "pos": Vector2(1376, 280), "mode": "patrol", "waypoints": [Vector2(1376, 210), Vector2(1376, 480)], "alpha": false},
-		{"name": "Santelmo12", "pos": Vector2(1480, 384), "mode": "wander", "waypoints": [], "alpha": true},
-		{"name": "Santelmo13", "pos": Vector2(1580, 440), "mode": "ambush", "waypoints": [], "alpha": false},
-		{"name": "Santelmo14", "pos": Vector2(1780, 176), "mode": "patrol", "waypoints": [Vector2(1660, 176), Vector2(1980, 176)], "alpha": false},
-		{"name": "Santelmo15", "pos": Vector2(2040, 576), "mode": "patrol", "waypoints": [Vector2(1900, 576), Vector2(2140, 576)], "alpha": true},
-		{"name": "Santelmo16", "pos": Vector2(2320, 384), "mode": "patrol", "waypoints": [Vector2(2200, 384), Vector2(2420, 384)], "alpha": false},
+		{"name": "Santelmo4", "pos": Vector2(310, 384), "mode": "patrol", "waypoints": [Vector2(240, 384), Vector2(390, 384)], "tier": "ember"},
+		{"name": "Santelmo5", "pos": Vector2(440, 280), "mode": "ambush", "waypoints": [], "tier": "ember"},
+		{"name": "Santelmo6", "pos": Vector2(680, 192), "mode": "patrol", "waypoints": [Vector2(580, 192), Vector2(780, 192)], "tier": "crimson"},
+		{"name": "Santelmo7", "pos": Vector2(1120, 192), "mode": "patrol", "waypoints": [Vector2(1010, 192), Vector2(1240, 192)], "tier": "alpha"},
+		{"name": "Santelmo8", "pos": Vector2(640, 576), "mode": "patrol", "waypoints": [Vector2(540, 576), Vector2(760, 576)], "tier": "ember"},
+		{"name": "Santelmo9", "pos": Vector2(960, 576), "mode": "ambush", "waypoints": [], "tier": "crimson"},
+		{"name": "Santelmo10", "pos": Vector2(1220, 576), "mode": "patrol", "waypoints": [Vector2(1150, 576), Vector2(1310, 576)], "tier": "alpha"},
+		{"name": "Santelmo11", "pos": Vector2(1376, 280), "mode": "patrol", "waypoints": [Vector2(1376, 210), Vector2(1376, 480)], "tier": "crimson"},
+		{"name": "Santelmo12", "pos": Vector2(1480, 384), "mode": "wander", "waypoints": [], "tier": "alpha"},
+		{"name": "Santelmo13", "pos": Vector2(1580, 440), "mode": "ambush", "waypoints": [], "tier": "crimson"},
+		{"name": "Santelmo14", "pos": Vector2(1780, 176), "mode": "patrol", "waypoints": [Vector2(1660, 176), Vector2(1980, 176)], "tier": "crimson"},
+		{"name": "Santelmo15", "pos": Vector2(2040, 576), "mode": "patrol", "waypoints": [Vector2(1900, 576), Vector2(2140, 576)], "tier": "alpha"},
+		{"name": "Santelmo16", "pos": Vector2(2320, 384), "mode": "patrol", "waypoints": [Vector2(2200, 384), Vector2(2420, 384)], "tier": "crimson"},
 	]
 	for spec in extra_spawns:
 		var s_name := str(spec["name"])
@@ -524,16 +524,11 @@ func _spawn_expanded_forest_enemies() -> void:
 		enemy.name = s_name
 		enemy.position = spec["pos"] as Vector2
 		enemy.behavior_mode = str(spec["mode"])
+		enemy.power_tier = str(spec.get("tier", "ember"))
 		var wps: Array[Vector2] = []
 		for wp in spec["waypoints"]:
 			wps.append(wp as Vector2)
 		enemy.patrol_waypoints = wps
-		if bool(spec.get("alpha", false)):
-			enemy.max_health = 90
-			enemy.current_health = 90
-			enemy.chase_speed = 106.0
-			enemy.attack_damage = 16
-			enemy.scale = Vector2(1.22, 1.22)
 		ysort_obstacles.add_child(enemy)
 
 
@@ -542,11 +537,33 @@ func _collect_santelmos() -> void:
 	if ysort_obstacles == null:
 		return
 	var act3 := GameState.is_unfiltered_act3()
+	var tier_by_name := {
+		"Santelmo1": "ember",
+		"Santelmo2": "ember",
+		"Santelmo3": "crimson",
+		"Santelmo4": "ember",
+		"Santelmo5": "ember",
+		"Santelmo6": "crimson",
+		"Santelmo7": "crimson",
+		"Santelmo8": "ember",
+		"Santelmo9": "crimson",
+		"Santelmo10": "alpha",
+		"Santelmo11": "crimson",
+		"Santelmo12": "alpha",
+		"Santelmo13": "alpha",
+		"Santelmo14": "crimson",
+		"Santelmo15": "alpha",
+		"Santelmo16": "crimson",
+	}
 	for ch in ysort_obstacles.get_children():
 		if ch is SantelmoEnemy or ch.is_in_group("enemies"):
 			if not act3 and GameState.is_forest_santelmo_defeated(ch.name):
 				ch.queue_free()
 				continue
+			if ch is SantelmoEnemy:
+				var se := ch as SantelmoEnemy
+				var desired_tier := str(tier_by_name.get(ch.name, se.power_tier))
+				se.apply_power_tier(desired_tier, false)
 			if ch.has_signal("enemy_defeated"):
 				var cb := Callable(self, "_on_forest_santelmo_defeated").bind(ch.name)
 				if not ch.enemy_defeated.is_connected(cb):

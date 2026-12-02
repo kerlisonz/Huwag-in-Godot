@@ -201,7 +201,7 @@ func _get_game_state() -> Node:
 
 func _is_dialogue_active() -> bool:
 	var gs := _get_game_state()
-	return gs != null and (bool(gs.get("dialogue_active")) or bool(gs.get("sleep_transition_active")))
+	return gs != null and (bool(gs.get("dialogue_active")) or bool(gs.get("sleep_transition_active")) or bool(gs.get("combat_minigame_active")))
 
 
 func _is_interaction_blocked() -> bool:

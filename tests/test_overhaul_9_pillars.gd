@@ -139,10 +139,10 @@ func _run_all() -> void:
 	_assert_ok(title_ui.get_node_or_null("OsdTapeLabel") == null, "Sem OSD VHS SP/REC")
 	var cover := title_ui.get_node_or_null("CoverArt") as TextureRect
 	_assert_ok(cover != null and cover.texture != null, "CoverArt presente com textura")
-	var btn_names := ["BtnNewGame", "BtnLoadGame", "BtnMusicCredits", "BtnExit"]
+	var btn_names := ["BtnNewGame", "BtnLoadGame", "BtnOptions", "BtnMusicCredits", "BtnExit"]
 	for bn in btn_names:
 		_assert_ok(title_ui.get_node_or_null("MenuContainer/MenuVBox/" + bn) != null, "Botão do menu presente: " + bn)
-	_assert_ok(title_ui.get_node_or_null("MenuContainer/MenuVBox/BtnContinue") == null and title_ui.get_node_or_null("MenuContainer/MenuVBox/BtnOptions") == null, "Botões BtnContinue e BtnOptions removidos do menu")
+	_assert_ok(title_ui.get_node_or_null("MenuContainer/MenuVBox/BtnContinue") == null, "Botão BtnContinue removido do menu")
 	var menu_cont := title_ui.get_node_or_null("MenuContainer") as Control
 	var save_lbl := title_ui.get_node_or_null("SaveSummaryLabel") as Control
 	_assert_ok(menu_cont != null and save_lbl != null and (menu_cont.position.y + menu_cont.size.y) <= save_lbl.position.y,

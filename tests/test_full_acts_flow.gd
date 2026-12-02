@@ -49,8 +49,9 @@ func _run_test_suite() -> void:
 
 	var btn_new = title_inst.get_node_or_null("MenuContainer/MenuVBox/BtnNewGame") as Button
 	var btn_exit = title_inst.get_node_or_null("MenuContainer/MenuVBox/BtnExit") as Button
-	assert(btn_new != null and btn_exit != null, "Botões essenciais NOVO JOGO e SAIR ausentes!")
-	assert(title_inst.get_node_or_null("MenuContainer/MenuVBox/BtnContinue") == null and title_inst.get_node_or_null("MenuContainer/MenuVBox/BtnOptions") == null, "BtnContinue e BtnOptions devem estar removidos do menu!")
+	var btn_options = title_inst.get_node_or_null("MenuContainer/MenuVBox/BtnOptions") as Button
+	assert(btn_new != null and btn_exit != null and btn_options != null, "Botões essenciais NOVO JOGO, OPÇÕES e SAIR ausentes!")
+	assert(title_inst.get_node_or_null("MenuContainer/MenuVBox/BtnContinue") == null, "BtnContinue deve estar removido do menu!")
 	var menu_vbox = title_inst.get_node_or_null("MenuContainer/MenuVBox")
 	for child in menu_vbox.get_children():
 		if child is Button:

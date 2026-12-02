@@ -52,9 +52,16 @@ func _ready() -> void:
 		portrait_texture.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	if has_node("/root/GameState"):
 		var gs := get_node("/root/GameState")
-		if gs.has_signal("perception_changed"):
+		if gs.has_signal("perception_changed") and not gs.perception_changed.is_connected(_on_perception_changed):
 			gs.perception_changed.connect(_on_perception_changed)
 	_apply_theme(_resolve_base_theme_mode())
+
+
+func _exit_tree() -> void:
+	if has_node("/root/GameState"):
+		var gs := get_node("/root/GameState")
+		if gs.has_signal("perception_changed") and gs.perception_changed.is_connected(_on_perception_changed):
+			gs.perception_changed.disconnect(_on_perception_changed)
 
 
 func _on_perception_changed(_mode: int) -> void:
@@ -118,11 +125,8 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if not is_open():
 		return
-	_handle_dialogue_input(event)
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if not is_open():
+	var tree: SceneTree = get_tree()
+	if tree != null and tree.paused:
 		return
 	_handle_dialogue_input(event)
 
@@ -136,31 +140,34 @@ func _consume_input() -> void:
 
 
 func _handle_dialogue_input(event: InputEvent) -> void:
-	if _advance_cooldown > 0.0:
-		return
-
-	if not _typing and not _current_choices.is_empty():
-		if event.is_action_pressed("ui_up") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_W):
-			_consume_input()
-			_move_choice(-1)
-			return
-		elif event.is_action_pressed("ui_down") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_S):
-			_consume_input()
-			_move_choice(1)
-			return
-
+	var nav_up: bool = event.is_action_pressed("ui_up") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_W)
+	var nav_down: bool = event.is_action_pressed("ui_down") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_S)
 	var accept: bool = (
 		event.is_action_pressed("interact")
 		or event.is_action_pressed("ui_accept")
 		or (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_E, KEY_Z, KEY_ENTER, KEY_SPACE])
 		or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
 	)
+
+	if _advance_cooldown > 0.0:
+		if accept or nav_up or nav_down:
+			_consume_input()
+		return
+
+	if not _typing and not _current_choices.is_empty():
+		if nav_up:
+			_consume_input()
+			_move_choice(-1)
+			return
+		elif nav_down:
+			_consume_input()
+			_move_choice(1)
+			return
+
 	if accept:
 		_consume_input()
 		if _typing:
 			_finish_typing()
-		elif not _current_choices.is_empty():
-			_advance_page()
 		else:
 			_advance_page()
 

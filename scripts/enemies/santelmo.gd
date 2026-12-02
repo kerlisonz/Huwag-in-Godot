@@ -12,13 +12,69 @@ signal enemy_defeated(position: Vector2)
 @export var attack_range: float = 40.0
 @export var hit_radius: float = 20.0
 @export_enum("wander", "patrol", "ambush") var behavior_mode: String = "wander"
+@export_enum("ember", "crimson", "alpha") var power_tier: String = "ember"
 @export var patrol_waypoints: Array[Vector2] = []
+
+const TIER_CONFIGS := {
+	"ember": {
+		"label": "Santelmo Brasa",
+		"max_health": 60,
+		"move_speed": 65.0,
+		"chase_speed": 95.0,
+		"attack_damage": 12,
+		"dash_speed": 185.0,
+		"orb_speed": 165.0,
+		"scale": Vector2(1.0, 1.0),
+		"sprite_tint": Color(1.0, 0.96, 0.88, 1.0),
+		"flame_tint": Color(1.0, 0.78, 0.34, 0.56),
+		"particle_color": Color("#FF9436"),
+		"orb_outer": Color(1.0, 0.42, 0.10, 0.62),
+		"orb_mid": Color(1.0, 0.72, 0.20, 0.94),
+		"orb_core": Color(1.0, 0.96, 0.76, 1.0),
+		"bar_color": Color("#FF8A2B"),
+	},
+	"crimson": {
+		"label": "Santelmo Carmesim",
+		"max_health": 95,
+		"move_speed": 74.0,
+		"chase_speed": 112.0,
+		"attack_damage": 15,
+		"dash_speed": 225.0,
+		"orb_speed": 182.0,
+		"scale": Vector2(1.14, 1.14),
+		"sprite_tint": Color(1.0, 0.44, 0.38, 1.0),
+		"flame_tint": Color(1.0, 0.26, 0.30, 0.68),
+		"particle_color": Color("#FF3B47"),
+		"orb_outer": Color(0.84, 0.10, 0.18, 0.68),
+		"orb_mid": Color(1.0, 0.30, 0.28, 0.96),
+		"orb_core": Color(1.0, 0.86, 0.80, 1.0),
+		"bar_color": Color("#EF3340"),
+	},
+	"alpha": {
+		"label": "Santelmo Alfa",
+		"max_health": 140,
+		"move_speed": 78.0,
+		"chase_speed": 118.0,
+		"attack_damage": 18,
+		"dash_speed": 238.0,
+		"orb_speed": 195.0,
+		"scale": Vector2(1.28, 1.28),
+		"sprite_tint": Color(0.95, 0.64, 1.0, 1.0),
+		"flame_tint": Color(0.84, 0.38, 1.0, 0.74),
+		"particle_color": Color("#D978FF"),
+		"orb_outer": Color(0.62, 0.14, 0.92, 0.70),
+		"orb_mid": Color(0.88, 0.48, 1.0, 0.96),
+		"orb_core": Color(1.0, 0.97, 1.0, 1.0),
+		"bar_color": Color("#C96BFF"),
+	},
+}
 
 enum State { IDLE, WANDER, PATROL, AMBUSH_WAIT, CHASE, TELEGRAPH, ATTACK, HURT, DEAD }
 var current_state: State = State.IDLE
 
 const HUMANOID_FRAMES: SpriteFrames = preload("res://assets/sprites/enemies/santelmo/santelmo_humanoid_spriteframes.tres")
 const _STEER_ANGLES: Array[float] = [0.55, -0.55, 1.05, -1.05, 1.48, -1.48]
+const FIRE_RING_RADIUS: float = 64.0
 
 var player: Node2D = null
 var spawn_origin: Vector2 = Vector2.ZERO
@@ -31,6 +87,8 @@ var _telegraph_timer: float = 0.0
 var _telegraph_dir: Vector2 = Vector2.DOWN
 var _telegraph_kind: String = "melee"
 var _ranged_cooldown: float = 0.0
+var _ring_cooldown: float = 0.0
+var _fire_ring_flash: float = 0.0
 var _facing: String = "down"
 var _flame_vfx: AnimatedSprite2D = null
 var _killed_by_water: bool = false
@@ -38,6 +96,13 @@ var _cached_gs: Node = null
 var _was_drawing_telegraph: bool = false
 var _far_tick_count: int = 0
 var _far_accum: float = 0.0
+var _tier_sprite_tint: Color = Color(1.0, 0.96, 0.88, 1.0)
+var _tier_flame_tint: Color = Color(1.0, 0.78, 0.34, 0.56)
+var _tier_orb_outer: Color = Color(1.0, 0.42, 0.10, 0.62)
+var _tier_orb_mid: Color = Color(1.0, 0.72, 0.20, 0.94)
+var _tier_orb_core: Color = Color(1.0, 0.96, 0.76, 1.0)
+var _tier_dash_speed: float = 185.0
+var _tier_orb_speed: float = 165.0
 
 @onready var sprite: AnimatedSprite2D = get_node_or_null("AnimatedSprite2D") as AnimatedSprite2D
 @onready var collision_shape: CollisionShape2D = $CollisionShape2D
@@ -52,19 +117,21 @@ func _ready() -> void:
 	add_to_group("combat_target")
 	add_to_group("water_target")
 	spawn_origin = global_position
-	current_health = max_health
+	apply_power_tier(power_tier, true)
 	_update_health_bar()
 	_flame_vfx = VfxLibrary.attach_loop(self, "santelmo_flame", Vector2(0.0, -2.0), {
 		"scale": Vector2(0.32, 0.32),
-		"modulate": Color(1.0, 0.88, 0.76, 0.44),
+		"modulate": _tier_flame_tint,
 		"z_index": -1,
 	})
 	if sprite:
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		sprite.sprite_frames = HUMANOID_FRAMES
 		sprite.scale = Vector2.ONE
+		sprite.modulate = _tier_sprite_tint
 		if sprite.sprite_frames and sprite.sprite_frames.has_animation("idle_down"):
 			sprite.play("idle_down")
+	_apply_tier_visuals()
 
 	if behavior_mode == "patrol" and patrol_waypoints.size() >= 2:
 		current_state = State.PATROL
@@ -86,6 +153,44 @@ func _ready() -> void:
 		hitbox.body_entered.connect(_on_hitbox_body_entered)
 
 
+func apply_power_tier(tier_id: String, preserve_custom_hp: bool = false) -> void:
+	var key := tier_id if TIER_CONFIGS.has(tier_id) else "ember"
+	power_tier = key
+	var cfg: Dictionary = TIER_CONFIGS[key]
+	if not preserve_custom_hp or max_health == 60:
+		max_health = int(cfg["max_health"])
+	current_health = max_health
+	move_speed = float(cfg["move_speed"])
+	chase_speed = float(cfg["chase_speed"])
+	attack_damage = int(cfg["attack_damage"])
+	_tier_dash_speed = float(cfg["dash_speed"])
+	_tier_orb_speed = float(cfg["orb_speed"])
+	scale = cfg["scale"] as Vector2
+	_tier_sprite_tint = cfg["sprite_tint"] as Color
+	_tier_flame_tint = cfg["flame_tint"] as Color
+	_tier_orb_outer = cfg["orb_outer"] as Color
+	_tier_orb_mid = cfg["orb_mid"] as Color
+	_tier_orb_core = cfg["orb_core"] as Color
+	_apply_tier_visuals()
+	_update_health_bar()
+
+
+func _apply_tier_visuals() -> void:
+	var cfg: Dictionary = TIER_CONFIGS.get(power_tier, TIER_CONFIGS["ember"])
+	if sprite != null:
+		var prev_a := sprite.modulate.a
+		sprite.modulate = Color(_tier_sprite_tint.r, _tier_sprite_tint.g, _tier_sprite_tint.b, prev_a)
+	if _flame_vfx != null and is_instance_valid(_flame_vfx):
+		var prev_fa := _flame_vfx.modulate.a
+		_flame_vfx.modulate = Color(_tier_flame_tint.r, _tier_flame_tint.g, _tier_flame_tint.b, prev_fa)
+	if fire_particles != null:
+		fire_particles.color = cfg["particle_color"] as Color
+	if health_bar != null:
+		var fill_sb := StyleBoxFlat.new()
+		fill_sb.bg_color = cfg["bar_color"] as Color
+		health_bar.add_theme_stylebox_override("fill", fill_sb)
+
+
 func _is_dialogue_locked() -> bool:
 	if (_cached_gs == null or not is_instance_valid(_cached_gs)) and is_inside_tree():
 		_cached_gs = get_node_or_null("/root/GameState")
@@ -96,7 +201,7 @@ func _is_dialogue_locked() -> bool:
 
 
 func _sync_telegraph_redraw() -> void:
-	var drawing_tel := (current_state == State.TELEGRAPH and _telegraph_timer > 0.0)
+	var drawing_tel := (current_state == State.TELEGRAPH and _telegraph_timer > 0.0) or _fire_ring_flash > 0.0
 	if drawing_tel or _was_drawing_telegraph:
 		_was_drawing_telegraph = drawing_tel
 		queue_redraw()
@@ -148,6 +253,10 @@ func _physics_process(delta: float) -> void:
 		attack_cooldown -= delta
 	if _ranged_cooldown > 0.0:
 		_ranged_cooldown -= delta
+	if _ring_cooldown > 0.0:
+		_ring_cooldown -= delta
+	if _fire_ring_flash > 0.0:
+		_fire_ring_flash = maxf(0.0, _fire_ring_flash - delta)
 
 	_state_machine_logic(delta)
 	move_and_slide()
@@ -237,9 +346,11 @@ func _state_machine_logic(delta: float) -> void:
 				var dir := (player.global_position - global_position).normalized()
 				velocity = _compute_steered_velocity(dir, chase_speed, delta)
 
-			if dist_to_player <= attack_range and attack_cooldown <= 0.0:
+			if power_tier == "alpha" and dist_to_player <= FIRE_RING_RADIUS + 6.0 and attack_cooldown <= 0.0 and _ring_cooldown <= 0.0:
+				_begin_attack_telegraph("fire_ring")
+			elif dist_to_player <= attack_range and attack_cooldown <= 0.0:
 				_begin_attack_telegraph("melee")
-			elif dist_to_player >= 78.0 and dist_to_player <= 150.0 and attack_cooldown <= 0.0 and _ranged_cooldown <= 0.0:
+			elif dist_to_player >= 72.0 and dist_to_player <= 165.0 and attack_cooldown <= 0.0 and _ranged_cooldown <= 0.0:
 				_begin_attack_telegraph("ranged")
 
 		State.TELEGRAPH:
@@ -248,6 +359,8 @@ func _state_machine_logic(delta: float) -> void:
 			if _telegraph_timer <= 0.0:
 				if _telegraph_kind == "ranged":
 					_perform_ranged_orb_attack()
+				elif _telegraph_kind == "fire_ring":
+					_perform_fire_ring_attack()
 				else:
 					_perform_attack_dash()
 
@@ -269,27 +382,27 @@ func _pick_new_wander_target() -> void:
 func _begin_attack_telegraph(kind: String = "melee") -> void:
 	current_state = State.TELEGRAPH
 	_telegraph_kind = kind
-	_telegraph_timer = 0.42 if kind == "ranged" else 0.30
+	_telegraph_timer = 0.56 if kind == "fire_ring" else (0.42 if kind == "ranged" else 0.30)
 	if player and is_instance_valid(player):
 		_telegraph_dir = (player.global_position - global_position).normalized()
 	if _telegraph_dir.length_squared() < 0.01:
 		_telegraph_dir = Vector2.DOWN
 	_update_facing(_telegraph_dir)
-	_play_anim("attack2" if kind == "ranged" else "attack1")
+	_play_anim("attack2" if kind in ["ranged", "fire_ring"] else "attack1")
 
 
 func _perform_attack_dash() -> void:
 	if current_state == State.DEAD:
 		return
 	current_state = State.ATTACK
-	attack_cooldown = 1.55
+	attack_cooldown = 1.35 if power_tier != "ember" else 1.55
 	if player and is_instance_valid(player):
 		_telegraph_dir = (player.global_position - global_position).normalized()
 	if _telegraph_dir.length_squared() < 0.01:
 		_telegraph_dir = Vector2.DOWN
 	_update_facing(_telegraph_dir)
 	_play_anim("attack1")
-	knockback_velocity = _telegraph_dir * 185.0
+	knockback_velocity = _telegraph_dir * _tier_dash_speed
 	var tween := create_tween()
 	tween.tween_interval(0.26)
 	tween.tween_callback(func():
@@ -302,8 +415,8 @@ func _perform_ranged_orb_attack() -> void:
 	if current_state == State.DEAD:
 		return
 	current_state = State.ATTACK
-	attack_cooldown = 1.65
-	_ranged_cooldown = 3.2
+	attack_cooldown = 1.50 if power_tier != "ember" else 1.65
+	_ranged_cooldown = 2.8 if power_tier == "alpha" else (3.0 if power_tier == "crimson" else 3.2)
 	if player and is_instance_valid(player):
 		_telegraph_dir = (player.global_position - global_position).normalized()
 	if _telegraph_dir.length_squared() < 0.01:
@@ -311,17 +424,65 @@ func _perform_ranged_orb_attack() -> void:
 	_update_facing(_telegraph_dir)
 	_play_anim("attack2")
 	if has_node("/root/AudioManager"):
-		get_node("/root/AudioManager").play_sfx("santelmo_cry", -8.0, 1.22)
+		var pitch := 0.92 if power_tier == "alpha" else (1.08 if power_tier == "crimson" else 1.22)
+		get_node("/root/AudioManager").play_sfx("santelmo_cry", -8.0, pitch)
 	if is_inside_tree() and get_parent() != null:
-		var orb := _SantelmoFireOrb.new()
-		orb.shooter = self
-		orb.direction = _telegraph_dir
-		orb.damage = attack_damage
-		orb.collision_mask = (hitbox.collision_mask if hitbox else 1) | 1
-		orb.global_position = global_position + _telegraph_dir * 14.0
-		get_parent().add_child(orb)
+		var spread_angles: Array[float] = []
+		if power_tier == "ember":
+			spread_angles = [0.0]
+		else:
+			spread_angles = [-0.28, 0.0, 0.28]
+		for ang in spread_angles:
+			var dir_vec := _telegraph_dir.rotated(ang)
+			var orb := _SantelmoFireOrb.new()
+			orb.shooter = self
+			orb.direction = dir_vec
+			orb.speed = _tier_orb_speed
+			orb.damage = attack_damage
+			orb.outer_color = _tier_orb_outer
+			orb.mid_color = _tier_orb_mid
+			orb.core_color = _tier_orb_core
+			orb.collision_mask = (hitbox.collision_mask if hitbox else 1) | 1
+			orb.global_position = global_position + dir_vec * 14.0
+			get_parent().add_child(orb)
 	var tween := create_tween()
 	tween.tween_interval(0.32)
+	tween.tween_callback(func():
+		if current_state != State.DEAD:
+			current_state = State.CHASE
+	)
+
+
+func _perform_fire_ring_attack() -> void:
+	if current_state == State.DEAD:
+		return
+	current_state = State.ATTACK
+	attack_cooldown = 1.65
+	_ring_cooldown = 4.6
+	_fire_ring_flash = 0.28
+	_play_anim("attack2")
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_sfx("santelmo_cry", -6.5, 0.82)
+	for i in range(6):
+		var ang := float(i) * TAU / 6.0
+		var burst_pos := global_position + Vector2(cos(ang), sin(ang)) * (FIRE_RING_RADIUS * 0.65)
+		VfxLibrary.spawn_burst(get_parent() if get_parent() != null else self, "santelmo_flame", burst_pos, {
+			"scale": Vector2(0.50, 0.50),
+			"modulate": _tier_flame_tint,
+			"speed_scale": 1.6,
+			"duration": 0.36,
+			"z_index": 7,
+		})
+	if player and is_instance_valid(player):
+		if global_position.distance_to(player.global_position) <= FIRE_RING_RADIUS:
+			var ring_dmg := attack_damage + 4
+			if player.has_method("apply_hit"):
+				player.call("apply_hit", ring_dmg, global_position)
+			elif player.has_method("take_damage"):
+				player.call("take_damage", ring_dmg, global_position)
+	queue_redraw()
+	var tween := create_tween()
+	tween.tween_interval(0.36)
 	tween.tween_callback(func():
 		if current_state != State.DEAD:
 			current_state = State.CHASE
@@ -347,11 +508,11 @@ func take_damage(amount: int, knockback_source: Vector2 = Vector2.ZERO, is_water
 		var flash_color := Color(0.3, 0.7, 1.0, 1.0) if is_water_damage else Color(1.0, 0.25, 0.25, 1.0)
 		sprite.modulate = flash_color
 		var tween := create_tween()
-		tween.tween_property(sprite, "modulate", Color(1, 1, 1, 1), 0.18)
+		tween.tween_property(sprite, "modulate", _tier_sprite_tint, 0.18)
 	if _flame_vfx and is_instance_valid(_flame_vfx):
 		_flame_vfx.modulate = Color(0.35, 0.8, 1.0, 0.85) if is_water_damage else Color(1.0, 0.4, 0.3, 0.9)
 		var f_tween := create_tween()
-		f_tween.tween_property(_flame_vfx, "modulate", Color(1.0, 0.92, 0.84, 0.78), 0.18)
+		f_tween.tween_property(_flame_vfx, "modulate", _tier_flame_tint, 0.18)
 
 	if current_health <= 0:
 		_killed_by_water = is_water_damage
@@ -465,12 +626,24 @@ func _animate_sprite(_delta: float) -> void:
 
 
 func _draw() -> void:
+	if _fire_ring_flash > 0.0:
+		var a := clampf(_fire_ring_flash / 0.28, 0.0, 1.0)
+		draw_circle(Vector2.ZERO, FIRE_RING_RADIUS, Color(_tier_orb_outer.r, _tier_orb_outer.g, _tier_orb_outer.b, 0.24 * a))
+		draw_arc(Vector2.ZERO, FIRE_RING_RADIUS, 0.0, TAU, 32, Color(_tier_orb_core.r, _tier_orb_core.g, _tier_orb_core.b, 0.92 * a), 2.8)
 	if current_state == State.TELEGRAPH and _telegraph_timer > 0.0:
-		var total_t := 0.42 if _telegraph_kind == "ranged" else 0.30
+		var total_t := 0.56 if _telegraph_kind == "fire_ring" else (0.42 if _telegraph_kind == "ranged" else 0.30)
 		var p := 1.0 - clampf(_telegraph_timer / total_t, 0.0, 1.0)
-		var arc_col := Color(0.32, 0.85, 1.0, 0.85) if _telegraph_kind == "ranged" else Color(1.0, 0.42, 0.22, 0.75)
-		draw_arc(Vector2.ZERO, lerpf(10.0, 24.0, p), 0.0, TAU, 20, arc_col, 1.6)
-		draw_line(Vector2.ZERO, _telegraph_dir * (36.0 if _telegraph_kind == "ranged" else 26.0), Color(1.0, 0.62, 0.25, 0.85), 2.0)
+		if _telegraph_kind == "fire_ring":
+			draw_circle(Vector2.ZERO, FIRE_RING_RADIUS * p, Color(_tier_orb_outer.r, _tier_orb_outer.g, _tier_orb_outer.b, 0.18 + 0.18 * p))
+			draw_arc(Vector2.ZERO, FIRE_RING_RADIUS, 0.0, TAU, 32, Color(_tier_orb_mid.r, _tier_orb_mid.g, _tier_orb_mid.b, 0.90), 2.0)
+		else:
+			var arc_col := Color(_tier_orb_mid.r, _tier_orb_mid.g, _tier_orb_mid.b, 0.88)
+			draw_arc(Vector2.ZERO, lerpf(10.0, 24.0, p), 0.0, TAU, 20, arc_col, 1.6)
+			if _telegraph_kind == "ranged" and power_tier != "ember":
+				for ang in [-0.28, 0.0, 0.28]:
+					draw_line(Vector2.ZERO, _telegraph_dir.rotated(ang) * 38.0, Color(_tier_orb_core.r, _tier_orb_core.g, _tier_orb_core.b, 0.82), 1.8)
+			else:
+				draw_line(Vector2.ZERO, _telegraph_dir * (36.0 if _telegraph_kind == "ranged" else 26.0), Color(_tier_orb_mid.r, _tier_orb_mid.g, _tier_orb_mid.b, 0.88), 2.0)
 
 
 class _SantelmoFireOrb extends Area2D:
@@ -478,6 +651,9 @@ class _SantelmoFireOrb extends Area2D:
 	var direction: Vector2 = Vector2.RIGHT
 	var speed: float = 165.0
 	var damage: int = 12
+	var outer_color: Color = Color(1.0, 0.42, 0.10, 0.62)
+	var mid_color: Color = Color(1.0, 0.72, 0.20, 0.94)
+	var core_color: Color = Color(1.0, 0.96, 0.76, 1.0)
 	var _life: float = 1.15
 	var _t: float = 0.0
 
@@ -506,10 +682,10 @@ class _SantelmoFireOrb extends Area2D:
 
 	func _draw() -> void:
 		var r := 5.5 + sin(_t * 18.0) * 1.1
-		draw_circle(Vector2.ZERO, r + 2.0, Color(1.0, 0.46, 0.14, 0.55))
-		draw_circle(Vector2.ZERO, r, Color(1.0, 0.72, 0.20, 0.92))
-		draw_circle(Vector2.ZERO, r * 0.55, Color(0.32, 0.86, 1.0, 0.98))
-		draw_circle(Vector2.ZERO, 1.8, Color(1.0, 0.98, 0.90, 1.0))
+		draw_circle(Vector2.ZERO, r + 2.0, outer_color)
+		draw_circle(Vector2.ZERO, r, mid_color)
+		draw_circle(Vector2.ZERO, r * 0.55, core_color)
+		draw_circle(Vector2.ZERO, 1.8, Color(1.0, 0.99, 0.95, 1.0))
 
 	func _on_body_entered(body: Node) -> void:
 		if body == null or body == shooter or body is SantelmoEnemy:

@@ -67,22 +67,22 @@ func _ready() -> void:
 	_ensure_defeat_overlay()
 
 	GameState.perception_changed.connect(_on_perception_changed)
-	GameState.switch_changed.connect(func(_k: String, _v: bool) -> void: _update_hud())
-	GameState.variable_changed.connect(func(_k: String, _v: Variant) -> void: _update_hud())
-	GameState.hp_changed.connect(func(_c: int, _m: int) -> void: _update_hud())
+	GameState.switch_changed.connect(_on_switch_changed)
+	GameState.variable_changed.connect(_on_variable_changed)
+	GameState.hp_changed.connect(_on_hp_changed)
 	if GameState.has_signal("stamina_changed"):
-		GameState.stamina_changed.connect(func(_c: float, _m: float) -> void: _update_stamina_hud())
+		GameState.stamina_changed.connect(_on_stamina_changed)
 	if GameState.has_signal("clock_minute_changed"):
 		GameState.clock_minute_changed.connect(_on_clock_minute_changed)
 	if GameState.has_signal("day_period_changed"):
 		GameState.day_period_changed.connect(_on_day_period_changed)
 	if GameState.has_signal("sleep_curfew_triggered"):
 		GameState.sleep_curfew_triggered.connect(_on_sleep_curfew_triggered)
-	GameState.outfit_changed.connect(func(_o: String) -> void: _refresh_outfit_button())
+	GameState.outfit_changed.connect(_on_outfit_changed)
 	GameState.notification_requested.connect(_on_notification_requested)
 	dialogue_box.dialogue_finished.connect(_on_dialogue_finished)
 	if outfit_button:
-		outfit_button.pressed.connect(func() -> void: GameState.toggle_outfit())
+		outfit_button.pressed.connect(_on_outfit_button_pressed)
 		_refresh_outfit_button()
 	if GameState.has_signal("higher_dose_changed"):
 		GameState.higher_dose_changed.connect(_on_higher_dose_changed)
@@ -96,6 +96,57 @@ func _ready() -> void:
 	var start_scene := GameState.current_scene_path if not GameState.current_scene_path.is_empty() else "res://scenes/levels/RoomHuwag.tscn"
 	var start_tag := GameState.spawn_tag if not GameState.spawn_tag.is_empty() else "initial"
 	load_level(start_scene, start_tag)
+
+
+func _exit_tree() -> void:
+	if GameState == null:
+		return
+	if GameState.perception_changed.is_connected(_on_perception_changed):
+		GameState.perception_changed.disconnect(_on_perception_changed)
+	if GameState.switch_changed.is_connected(_on_switch_changed):
+		GameState.switch_changed.disconnect(_on_switch_changed)
+	if GameState.variable_changed.is_connected(_on_variable_changed):
+		GameState.variable_changed.disconnect(_on_variable_changed)
+	if GameState.hp_changed.is_connected(_on_hp_changed):
+		GameState.hp_changed.disconnect(_on_hp_changed)
+	if GameState.has_signal("stamina_changed") and GameState.stamina_changed.is_connected(_on_stamina_changed):
+		GameState.stamina_changed.disconnect(_on_stamina_changed)
+	if GameState.has_signal("clock_minute_changed") and GameState.clock_minute_changed.is_connected(_on_clock_minute_changed):
+		GameState.clock_minute_changed.disconnect(_on_clock_minute_changed)
+	if GameState.has_signal("day_period_changed") and GameState.day_period_changed.is_connected(_on_day_period_changed):
+		GameState.day_period_changed.disconnect(_on_day_period_changed)
+	if GameState.has_signal("sleep_curfew_triggered") and GameState.sleep_curfew_triggered.is_connected(_on_sleep_curfew_triggered):
+		GameState.sleep_curfew_triggered.disconnect(_on_sleep_curfew_triggered)
+	if GameState.outfit_changed.is_connected(_on_outfit_changed):
+		GameState.outfit_changed.disconnect(_on_outfit_changed)
+	if GameState.notification_requested.is_connected(_on_notification_requested):
+		GameState.notification_requested.disconnect(_on_notification_requested)
+	if GameState.has_signal("higher_dose_changed") and GameState.higher_dose_changed.is_connected(_on_higher_dose_changed):
+		GameState.higher_dose_changed.disconnect(_on_higher_dose_changed)
+
+
+func _on_switch_changed(_k: String, _v: bool) -> void:
+	_update_hud()
+
+
+func _on_variable_changed(_k: String, _v: Variant) -> void:
+	_update_hud()
+
+
+func _on_hp_changed(_c: int, _m: int) -> void:
+	_update_hud()
+
+
+func _on_stamina_changed(_c: float, _m: float) -> void:
+	_update_stamina_hud()
+
+
+func _on_outfit_changed(_o: String) -> void:
+	_refresh_outfit_button()
+
+
+func _on_outfit_button_pressed() -> void:
+	GameState.toggle_outfit()
 
 func _process(delta: float) -> void:
 	_process_sleep_fsm(delta)
