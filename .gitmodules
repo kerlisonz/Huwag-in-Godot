@@ -1,0 +1,6 @@
+[submodule "tools/external/godogen"]
+	path = tools/external/godogen
+	url = https://github.com/htdt/godogen.git
+[submodule "tools/external/pixel-art-fixer"]
+	path = tools/external/pixel-art-fixer
+	url = https://github.com/Retro-Diffusion/pixel-art-fixer.git
