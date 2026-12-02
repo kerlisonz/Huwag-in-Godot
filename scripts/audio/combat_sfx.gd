@@ -19,6 +19,16 @@ static var _player_pool: Array[AudioStreamPlayer] = []
 static var _pool_idx: int = 0
 
 
+static func clear_caches() -> void:
+	for p in _player_pool:
+		if p != null and is_instance_valid(p):
+			p.stop()
+			p.stream = null
+	_player_pool.clear()
+	_cache.clear()
+	_pool_idx = 0
+
+
 static func _acquire_pooled_player(tree: SceneTree) -> AudioStreamPlayer:
 	var valid_pool: Array[AudioStreamPlayer] = []
 	for p in _player_pool:

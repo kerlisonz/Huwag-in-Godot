@@ -14,7 +14,7 @@ const PROFILES: Dictionary = {
 			"default": "res://assets/characters/portraits/huwag_casual_neutral.png",
 			"neutral": "res://assets/characters/portraits/huwag_casual_neutral.png",
 			"worried": "res://assets/characters/portraits/huwag_casual_worried.png",
-			"tired": "res://assets/characters/portraits/huwag_casual_tired.png",
+			"tired": "res://assets/characters/portraits/huwag_casual_worried.png",
 			"surprised": "res://assets/characters/portraits/huwag_casual_surprised.png",
 			"angry": "res://assets/characters/portraits/huwag_casual_angry.png",
 			"determined": "res://assets/characters/portraits/huwag_casual_angry.png",
@@ -28,7 +28,7 @@ const PROFILES: Dictionary = {
 			"default": "res://assets/characters/portraits/huwag_bfp_neutral.png",
 			"neutral": "res://assets/characters/portraits/huwag_bfp_neutral.png",
 			"worried": "res://assets/characters/portraits/huwag_bfp_worried.png",
-			"tired": "res://assets/characters/portraits/huwag_bfp_tired.png",
+			"tired": "res://assets/characters/portraits/huwag_bfp_worried.png",
 			"surprised": "res://assets/characters/portraits/huwag_bfp_surprised.png",
 			"angry": "res://assets/characters/portraits/huwag_bfp_angry.png",
 			"determined": "res://assets/characters/portraits/huwag_bfp_angry.png",
@@ -188,6 +188,17 @@ const PROFILES: Dictionary = {
 			"default": "res://assets/characters/portraits/fnaf_vhs_radio.png",
 			"distorted": "res://assets/characters/portraits/fnaf_distorted_vhs_radio.png"
 		}
+	},
+	"pusa": {
+		"display_name": "Pusa",
+		"role": "Gato de Huwag",
+		"accent": Color("#F2D64D"),
+		"is_placeholder": false,
+		"portraits": {
+			"default": "res://assets/characters/portraits/fnaf_pusa.png",
+			"neutral": "res://assets/characters/portraits/fnaf_pusa.png",
+			"distorted": "res://assets/characters/portraits/fnaf_distorted_pusa.png"
+		}
 	}
 }
 
@@ -197,6 +208,8 @@ static func resolve_speaker_id(raw_speaker: String) -> String:
 	if s.is_empty():
 		return "huwag"
 	# Identificadores específicos antes de prefixos genéricos (como "bombeiro" ou "memória")
+	if "pusa" in s or "gato" in s or "gatinho" in s:
+		return "pusa"
 	if "reyes" in s or "cap." in s or "capit" in s:
 		return "cap_reyes"
 	if "ato" in s:

@@ -27,6 +27,8 @@ const PREBAKED_STREAM_MAP := {
 	"sfx:melee_hit": "sfx_melee_hit.res",
 	"sfx:swing_miss": "sfx_swing_miss.res",
 	"sfx:player_hurt": "sfx_player_hurt.res",
+	"sfx:cat_meow": "sfx_cat_meow.res",
+	"sfx:cat_meow_distorted": "sfx_cat_meow_distorted.res",
 	"amb:morning_ambience": "amb_morning_ambience.res",
 	"amb:afternoon_ambience": "amb_afternoon_ambience.res",
 	"amb:night_ambience": "amb_night_ambience.res",
@@ -124,6 +126,31 @@ func _ready() -> void:
 		_sfx_pool.append(p)
 
 	_connect_game_state_signals.call_deferred()
+
+
+func _exit_tree() -> void:
+	if _bgm_tween != null and _bgm_tween.is_valid():
+		_bgm_tween.kill()
+	if _amb_tween != null and _amb_tween.is_valid():
+		_amb_tween.kill()
+	if _lp_tween != null and _lp_tween.is_valid():
+		_lp_tween.kill()
+	_bgm_tween = null
+	_amb_tween = null
+	_lp_tween = null
+
+	for p in [_bgm_player, _bgm_fade_player, _ambience_player, _amb_fade_player]:
+		if p != null and is_instance_valid(p):
+			p.stop()
+			p.stream = null
+	for p in _sfx_pool:
+		if p != null and is_instance_valid(p):
+			p.stop()
+			p.stream = null
+	_sfx_pool.clear()
+	_stream_cache.clear()
+	_mp3_path_cache.clear()
+	CombatSfx.clear_caches()
 
 
 func _setup_audio_buses() -> void:
@@ -527,6 +554,10 @@ func _get_or_build_stream(key: String) -> AudioStream:
 			stream = _synth_swing_whoosh()
 		"sfx:player_hurt":
 			stream = _synth_player_hurt()
+		"sfx:cat_meow":
+			stream = _synth_cat_meow(false)
+		"sfx:cat_meow_distorted":
+			stream = _synth_cat_meow(true)
 
 		# === Fallback Procedural BGM ===
 		"bgm:title_theme":
@@ -696,6 +727,54 @@ func _synth_fire_douse() -> AudioStreamWAV:
 		lp = lerpf(lp, n, 0.11)
 		var sub := sin(float(i) * TAU * lerpf(160.0, 72.0, t) / float(MIX_RATE)) * 0.32
 		arr[i] = (lp * 0.68 + sub) * 0.30 * env
+	return _make_wav(arr, false)
+
+
+func _synth_cat_meow(distorted: bool = false) -> AudioStreamWAV:
+	# Miado orgânico sintetizado em PCM 16-bit (curva vocal ascendente-descendente + formantes nasais)
+	var dur := 0.56 if not distorted else 0.72
+	var count := int(dur * MIX_RATE)
+	var arr := PackedFloat32Array()
+	arr.resize(count)
+	var phase := 0.0
+	var f2_phase := 0.0
+	var lp := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4041 if not distorted else 4049
+	for i in range(count):
+		var t := float(i) / float(count)
+		# Envelope suave: ataque "m-" -> abertura "-ia-" -> queda "-au"
+		var attack := clampf(t / 0.14, 0.0, 1.0)
+		var release := clampf((1.0 - t) / 0.30, 0.0, 1.0)
+		var env := pow(attack, 0.85) * pow(release, 1.25)
+		# Contorno de pitch característico de miado
+		var f0: float
+		if not distorted:
+			if t < 0.28:
+				f0 = lerpf(430.0, 760.0, t / 0.28)
+			elif t < 0.62:
+				f0 = lerpf(760.0, 650.0, (t - 0.28) / 0.34)
+			else:
+				f0 = lerpf(650.0, 410.0, (t - 0.62) / 0.38)
+			f0 += sin(t * TAU * 6.5) * 14.0
+		else:
+			# Miado baixo/arrastado inquietante no Modo Corrompido
+			if t < 0.35:
+				f0 = lerpf(240.0, 390.0, t / 0.35)
+			else:
+				f0 = lerpf(390.0, 175.0, (t - 0.35) / 0.65)
+			f0 += sin(t * TAU * 11.5) * 18.0
+		phase += TAU * f0 / float(MIX_RATE)
+		# Formante nasal de vogal "ia" -> "au"
+		var formant_freq := lerpf(1650.0, 920.0, t) if not distorted else lerpf(980.0, 520.0, t)
+		f2_phase += TAU * formant_freq / float(MIX_RATE)
+		var vocal := sin(phase) * 0.56 + sin(phase * 2.0) * 0.28 + sin(phase * 3.0) * 0.14
+		var formant := sin(f2_phase) * (0.24 if not distorted else 0.18) * (0.5 + 0.5 * sin(phase))
+		var breath := rng.randf_range(-0.04, 0.04) * (1.0 - t * 0.5)
+		var raw := vocal + formant + breath
+		var alpha := 0.28 if not distorted else 0.16
+		lp += alpha * (raw - lp)
+		arr[i] = clampf(lp * env * 0.42, -0.92, 0.92)
 	return _make_wav(arr, false)
 
 

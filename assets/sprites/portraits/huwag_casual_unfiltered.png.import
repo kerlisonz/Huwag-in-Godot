@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dgnuemp1sxapx"
-path="res://.godot/imported/huwag_casual_tired.png-0e0e8d8c6da425a14d0697af52fae685.ctex"
+uid="uid://divfrmblc3mc2"
+path="res://.godot/imported/huwag_casual_unfiltered.png-7c696c3cc46f50836485f5ed1f0bdef0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/characters/portraits/huwag_casual_tired.png"
-dest_files=["res://.godot/imported/huwag_casual_tired.png-0e0e8d8c6da425a14d0697af52fae685.ctex"]
+source_file="res://assets/sprites/portraits/huwag_casual_unfiltered.png"
+dest_files=["res://.godot/imported/huwag_casual_unfiltered.png-7c696c3cc46f50836485f5ed1f0bdef0.ctex"]
 
 [params]
 

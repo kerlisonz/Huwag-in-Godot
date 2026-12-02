@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ctt1k4shbfp3o"
-path="res://.godot/imported/huwag_bfp_tired.png-89fbf188f341ddb3757fb5f3ea125b1b.ctex"
+uid="uid://73cli0wqtbmk"
+path="res://.godot/imported/huwag_bfp_angry.png-4a8e988f3ee3ed2962cc1e713deaa3d0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/characters/portraits/huwag_bfp_tired.png"
-dest_files=["res://.godot/imported/huwag_bfp_tired.png-89fbf188f341ddb3757fb5f3ea125b1b.ctex"]
+source_file="res://assets/sprites/portraits/huwag_bfp_angry.png"
+dest_files=["res://.godot/imported/huwag_bfp_angry.png-4a8e988f3ee3ed2962cc1e713deaa3d0.ctex"]
 
 [params]
 

@@ -77,6 +77,8 @@ func _run() -> void:
 		"sfx_melee_hit.res": am.call("_synth_melee_hit"),
 		"sfx_swing_miss.res": am.call("_synth_swing_whoosh"),
 		"sfx_player_hurt.res": am.call("_synth_player_hurt"),
+		"sfx_cat_meow.res": am.call("_synth_cat_meow", false),
+		"sfx_cat_meow_distorted.res": am.call("_synth_cat_meow", true),
 	}
 
 	var count := 0

@@ -755,15 +755,17 @@ func _on_interactable_triggered(item_name: String) -> void:
 				)
 
 		"Gato":
+			if has_node("/root/AudioManager"):
+				get_node("/root/AudioManager").play_sfx("cat_meow_distorted" if higher else "cat_meow", -4.5, randf_range(0.96, 1.05))
 			if higher:
 				request_dialogue.emit([{
-					"speaker": "Huwag Matitiis",
-					"expression": "scared",
-					"text": "Pusa está imóvel como tinta derramada. Os dois olhos brancos piscaram só depois que eu desviei o olhar."
+					"speaker": "Pusa",
+					"expression": "distorted",
+					"text": "\"Mrr... au...\"\nPusa está imóvel como tinta derramada. Os dois olhos brancos piscaram só depois que eu desviei o olhar."
 				}], Callable())
 			else:
 				request_dialogue.emit([{
-					"speaker": "Huwag Matitiis",
+					"speaker": "Pusa",
 					"expression": "neutral",
-					"text": "Pusa dorme encolhido no canto da esteira, respirando devagar."
+					"text": "\"Miau~\"\nPusa se espreguiça no canto da esteira, ronronando devagar sob o seu carinho."
 				}], Callable())
